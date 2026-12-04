@@ -37,6 +37,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   setupRequired: boolean;
+  setupError: string;
   setupSql: string;
   notifications: NotificationCounts;
   notificationsVersion: number;
@@ -68,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [setupRequired, setSetupRequired] = useState(false);
+  const [setupError, setSetupError] = useState('');
   const [setupSql, setSetupSql] = useState('');
   const [notifications, setNotifications] = useState<NotificationCounts>(EMPTY_NOTIFICATIONS);
   const [notificationsVersion, setNotificationsVersion] = useState(0);
@@ -79,11 +81,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const checkHealth = useCallback(async () => {
     try {
-      const health = await apiFetch<{ ok: boolean; setupRequired: boolean; sql?: string }>('/api/health');
+      const health = await apiFetch<{
+        ok: boolean;
+        setupRequired: boolean;
+        error?: string;
+        sql?: string;
+      }>('/api/health');
       setSetupRequired(Boolean(health.setupRequired));
+      setSetupError(health.setupRequired ? (health.error || '') : '');
       if (health.sql) setSetupSql(health.sql);
       return !health.setupRequired;
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.setupRequired || err.status === 503) {
+          setSetupRequired(true);
+          setSetupError(err.message || 'تعذر الاتصال بقاعدة البيانات.');
+          if (err.sql) setSetupSql(err.sql);
+        }
+      }
       return false;
     }
   }, []);
@@ -144,6 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       if (err instanceof ApiError && err.setupRequired) {
         setSetupRequired(true);
+        setSetupError(err.message || '');
         if (err.sql) setSetupSql(err.sql);
       }
       setUser(null);
@@ -286,6 +302,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         loading,
         setupRequired,
+        setupError,
         setupSql,
         notifications,
         notificationsVersion,

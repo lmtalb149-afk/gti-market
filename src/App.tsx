@@ -86,23 +86,62 @@ function ConditionalFooter() {
   return <Footer />;
 }
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div dir="rtl" className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
+          <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-4 shadow-sm">
+            <h1 className="text-xl font-extrabold text-[#0F172A]">GTI-Market</h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              حدث خطأ غير متوقع أثناء تحميل الواجهة. يرجى تحديث الصفحة للمتابعة.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-5 py-2.5 rounded-xl bg-[#7C3AED] text-white text-sm font-bold hover:bg-[#6D28D9] transition-colors cursor-pointer"
+            >
+              إعادة تحميل الصفحة
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <ScrollToTop />
-      <AuthProvider>
-        <div className="min-h-screen flex flex-col bg-white text-[#0F172A]">
-          <div className="sticky top-0 z-50 w-full">
-            <Navbar />
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <ScrollToTop />
+        <AuthProvider>
+          <div className="min-h-screen flex flex-col bg-white text-[#0F172A]">
+            <div className="sticky top-0 z-50 w-full">
+              <Navbar />
+            </div>
+            <SetupBannerModal />
+            <BackButton />
+            <main className="flex-1">
+              <AnimatedRoutes />
+            </main>
+            <ConditionalFooter />
           </div>
-          <SetupBannerModal />
-          <BackButton />
-          <main className="flex-1">
-            <AnimatedRoutes />
-          </main>
-          <ConditionalFooter />
-        </div>
-      </AuthProvider>
-    </BrowserRouter>
+        </AuthProvider>
+      </BrowserRouter>
+    </AppErrorBoundary>
   );
 }

@@ -3,11 +3,13 @@ import { Copy, Check, Database, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export function SetupBannerModal() {
-  const { setupRequired, setupSql, checkHealth } = useAuth();
+  const { setupRequired, setupError, setupSql, checkHealth } = useAuth();
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
 
   if (!setupRequired) return null;
+
+  const isMissingEnvConfig = !setupSql && Boolean(setupError);
 
   const handleCopy = async () => {
     if (!setupSql) return;
@@ -32,23 +34,37 @@ export function SetupBannerModal() {
             </div>
             <div>
               <h2 className="font-bold text-base text-[#0F172A]">
-                خطوة مطلوبة: إنشاء جداول Supabase ومساحة التخزين gti-files
+                {isMissingEnvConfig
+                  ? 'تنبيه إعداد متغيرات البيئة في Vercel'
+                  : 'خطوة مطلوبة: إنشاء جداول Supabase ومساحة التخزين gti-files'}
               </h2>
               <p className="text-sm text-slate-700 mt-1">
-                تم الاتصال بمشروع Supabase بنجاح، ولكن جداول <span className="font-semibold">users, works, orders</span> غير منشأة بعد. انسخ كود SQL أدناه وشغّله مرة واحدة في <span className="font-semibold">SQL Editor</span> داخل لوحة تحكم Supabase.
+                {isMissingEnvConfig ? (
+                  <>
+                    {setupError} أضف <span className="font-semibold" dir="ltr">VITE_SUPABASE_URL</span> و{' '}
+                    <span className="font-semibold" dir="ltr">VITE_SUPABASE_ANON_KEY</span> في{' '}
+                    <span className="font-semibold">Vercel Project Settings → Environment Variables</span> ثم أعد النشر.
+                  </>
+                ) : (
+                  <>
+                    تم الاتصال بمشروع Supabase بنجاح، ولكن جداول <span className="font-semibold">users, works, orders</span> غير منشأة بعد. انسخ كود SQL أدناه وشغّله مرة واحدة في <span className="font-semibold">SQL Editor</span> داخل لوحة تحكم Supabase.
+                  </>
+                )}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-              {copied ? 'تم نسخ الكود' : 'نسخ كود SQL'}
-            </button>
+            {setupSql && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                {copied ? 'تم نسخ الكود' : 'نسخ كود SQL'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRecheck}

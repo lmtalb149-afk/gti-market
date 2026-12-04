@@ -11,9 +11,16 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const PORT = Number(process.env.PORT) || 3000;
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim();
+const SUPABASE_URL = (
+  process.env.SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  ''
+).trim();
 const SUPABASE_KEY = (
   process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   process.env.SUPABASE_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   ''
@@ -21,6 +28,13 @@ const SUPABASE_KEY = (
 const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
 const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 const COOKIE_NAME = 'gti_session';
+
+function isRealStudentAccount(u?: { id?: string; username?: string } | null): boolean {
+  if (!u) return false;
+  const uname = (u.username || '').trim().toLowerCase();
+  const uid = (u.id || '').trim().toLowerCase();
+  return !uname.startsWith('legacy_demo-') && !uname.startsWith('demo_') && !uid.startsWith('demo-student-');
+}
 
 const CATEGORIES = [
   'برمجة المواقع والتطبيقات',
@@ -1382,27 +1396,7 @@ let memoryDemoWorks: DemoWorkRecord[] | null = null;
 let memoryDemoOrders: DemoOrderRecord[] | null = null;
 
 async function getDemoWorks(): Promise<DemoWorkRecord[]> {
-  try {
-    const { data, error } = await supabase.storage.from(META_BUCKET).download(DEMO_WORKS_META_PATH);
-    if (!error && data) {
-      const parsed = JSON.parse(await data.text()) as DemoWorkRecord[];
-      if (Array.isArray(parsed)) {
-        memoryDemoWorks = parsed;
-        return parsed;
-      }
-    }
-  } catch {
-    // Fall through to memory/seed
-  }
-
-  if (memoryDemoWorks !== null) {
-    return memoryDemoWorks;
-  }
-
-  const seeded = buildDefaultDemoWorks();
-  memoryDemoWorks = seeded;
-  await writeStorageJson(DEMO_WORKS_META_PATH, seeded);
-  return seeded;
+  return memoryDemoWorks ?? [];
 }
 
 async function saveDemoWorks(list: DemoWorkRecord[]): Promise<void> {
@@ -1431,184 +1425,13 @@ async function saveDemoOrders(list: DemoOrderRecord[]): Promise<void> {
   await writeStorageJson(DEMO_ORDERS_META_PATH, list);
 }
 
-let legacySyncDone = false;
-let legacySyncInFlight: Promise<void> | null = null;
+let legacySyncDone = true;
 
 /**
- * Idempotently converts all legacy standalone demo student cards (e.g. demo-student-1 .. demo-student-10,
- * including نور. M) into real registered student accounts in Supabase `users` + `_meta/student_profiles.json`,
- * while strictly leaving Owner and Teacher (Amani Ai) accounts untouched.
+ * Legacy demo student auto-seeding disabled: platform runs strictly on real Supabase accounts & works.
  */
 async function ensureLegacyStudentsLinked(): Promise<void> {
-  if (legacySyncDone) return;
-  if (legacySyncInFlight) {
-    await legacySyncInFlight;
-    return;
-  }
-
-  legacySyncInFlight = (async () => {
-    try {
-      const [demoWorks, legacyMap, profilesMap, existingStudentsRes] = await Promise.all([
-        getDemoWorks(),
-        getLegacyStudentMap(),
-        getStudentProfilesMap(),
-        supabase.from('users').select('id, username, full_name, phone, major, role').eq('role', 'student'),
-      ]);
-
-      if (existingStudentsRes.error) {
-        return;
-      }
-
-      const existingStudents = existingStudentsRes.data ?? [];
-      const studentById = new Map(existingStudents.map((s) => [s.id, s]));
-      const studentByUsername = new Map(existingStudents.map((s) => [s.username, s]));
-
-      let demoWorksChanged = false;
-      let legacyMapChanged = false;
-      let profilesChanged = false;
-
-      const defaultSeedSecret = process.env.LEGACY_DEFAULT_PASSWORD || '';
-
-      for (const dw of demoWorks) {
-        const legacyId = dw.user_id;
-        let realStudentId = '';
-
-        if (legacyId.startsWith('demo-student-')) {
-          const mapped = legacyMap[legacyId];
-          if (mapped && studentById.has(mapped)) {
-            realStudentId = mapped;
-          } else {
-            const legacyUsername = `legacy_${legacyId}`;
-            const existingByUsername = studentByUsername.get(legacyUsername);
-            const existingByName = existingStudents.find(
-              (s) => s.full_name.trim() === dw.student_name.trim()
-            );
-            const matched = existingByUsername || existingByName;
-
-            if (matched) {
-              realStudentId = matched.id;
-            } else {
-              const seedPassword = defaultSeedSecret || crypto.randomBytes(24).toString('hex');
-              const passwordHash = hashPassword(seedPassword);
-              const nameParts = dw.student_name.trim().split(/\s+/);
-              const lastName = (nameParts[1] || 'GTI').replace(/\.$/, '');
-              const isFemale = dw.student_gender === 'female';
-
-              const payloadWithLast = {
-                username: legacyUsername,
-                full_name: dw.student_name.trim(),
-                last_name: lastName,
-                phone: isFemale ? '' : (dw.student_phone || ''),
-                major: dw.student_major,
-                password: passwordHash,
-                role: 'student',
-                is_banned: false,
-              };
-
-              let { data: inserted, error: insErr } = await supabase
-                .from('users')
-                .insert(payloadWithLast)
-                .select('id, username, full_name, phone, major, role')
-                .single();
-
-              if (insErr && (insErr.code === '42703' || insErr.message?.includes('last_name'))) {
-                const { last_name: _ignored, ...payloadNoLast } = payloadWithLast;
-                const retry = await supabase
-                  .from('users')
-                  .insert(payloadNoLast)
-                  .select('id, username, full_name, phone, major, role')
-                  .single();
-                inserted = retry.data;
-                insErr = retry.error;
-              }
-
-              if (!insErr && inserted) {
-                realStudentId = inserted.id;
-                studentById.set(inserted.id, inserted);
-                studentByUsername.set(inserted.username, inserted);
-                existingStudents.push(inserted);
-              }
-            }
-          }
-
-          if (realStudentId) {
-            if (legacyMap[legacyId] !== realStudentId) {
-              legacyMap[legacyId] = realStudentId;
-              legacyMapChanged = true;
-            }
-            if (dw.user_id !== realStudentId) {
-              dw.user_id = realStudentId;
-              demoWorksChanged = true;
-            }
-          }
-        } else if (studentById.has(legacyId)) {
-          realStudentId = legacyId;
-        }
-
-        if (realStudentId && !profilesMap[realStudentId]) {
-          const isFemale = dw.student_gender === 'female';
-          profilesMap[realStudentId] = {
-            gender: isFemale ? 'female' : 'male',
-            alias_name: isFemale ? toPseudonym(dw.student_name) : dw.student_name,
-            specialty: TALENT_SPECIALTIES.includes(dw.student_specialty)
-              ? dw.student_specialty
-              : inferSpecialtyFromMajor(dw.student_major),
-            skills: Array.isArray(dw.student_skills) && dw.student_skills.length > 0
-              ? dw.student_skills
-              : defaultSkillsForMajor(dw.student_major, dw.student_specialty),
-            avatar_style: dw.student_avatar_style === 'initial' ? 'initial' : 'hijab',
-            bio: '',
-          };
-          profilesChanged = true;
-        }
-      }
-
-      if (legacyMapChanged) {
-        await saveLegacyStudentMap(legacyMap);
-      }
-      if (profilesChanged) {
-        memoryProfilesMap = profilesMap;
-        await writeStorageJson(STUDENT_PROFILES_META_PATH, profilesMap);
-      }
-      if (demoWorksChanged) {
-        await saveDemoWorks(demoWorks);
-      }
-
-      // Migrate any legacy demo-student-X references inside female requests and male hire requests
-      if (Object.keys(legacyMap).length > 0) {
-        const [femaleReqs, maleReqs] = await Promise.all([getFemaleRequests(), getMaleHireRequests()]);
-        let femaleChanged = false;
-        for (const r of femaleReqs) {
-          if (r.student_id.startsWith('demo-student-') && legacyMap[r.student_id]) {
-            r.student_id = legacyMap[r.student_id];
-            femaleChanged = true;
-          }
-        }
-        if (femaleChanged) {
-          await saveFemaleRequests(femaleReqs);
-        }
-
-        let maleChanged = false;
-        for (const r of maleReqs) {
-          if (r.student_id.startsWith('demo-student-') && legacyMap[r.student_id]) {
-            r.student_id = legacyMap[r.student_id];
-            maleChanged = true;
-          }
-        }
-        if (maleChanged) {
-          await saveMaleHireRequests(maleReqs);
-        }
-      }
-
-      legacySyncDone = true;
-    } catch {
-      // Allow retry on subsequent calls if transient error occurred
-    } finally {
-      legacySyncInFlight = null;
-    }
-  })();
-
-  await legacySyncInFlight;
+  legacySyncDone = true;
 }
 
 async function getAllReviews(): Promise<ReviewRecord[]> {
@@ -1781,18 +1604,14 @@ export async function createApp() {
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
 
-  // Automatically link legacy student cards to real Supabase accounts on startup when configured
-  if (isSupabaseConfigured) {
-    ensureLegacyStudentsLinked().catch(() => {});
-  }
-
   // Health & Supabase tables existence check
   app.get('/api/health', async (_req: Request, res: Response) => {
     if (!isSupabaseConfigured) {
       res.status(503).json({
         ok: false,
         setupRequired: true,
-        error: 'لم يتم ضبط متغيرات البيئة SUPABASE_URL و SUPABASE_ANON_KEY بعد.',
+        configMissing: true,
+        error: 'لم يتم ضبط متغيرات البيئة VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو SUPABASE_URL و SUPABASE_ANON_KEY) بعد.',
       });
       return;
     }
@@ -1822,7 +1641,8 @@ export async function createApp() {
     if (!isSupabaseConfigured && req.path !== '/health') {
       res.status(503).json({
         setupRequired: true,
-        error: 'إعدادات قاعدة البيانات غير مكتملة: يرجى إضافة SUPABASE_URL و SUPABASE_ANON_KEY في متغيرات البيئة.',
+        configMissing: true,
+        error: 'إعدادات قاعدة البيانات غير مكتملة: يرجى إضافة VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY في إعدادات Vercel.',
       });
       return;
     }
@@ -2397,22 +2217,18 @@ export async function createApp() {
     }
   });
 
-  // Public works feed (supports category, search in title/description/student_name, and sort) with strict female privacy
+  // Public works feed (strictly real Supabase data, supports category, search in title/description/student_name, and sort)
   app.get('/api/works', async (req: Request, res: Response) => {
     try {
-      await ensureLegacyStudentsLinked();
       const category = normalizeCategoryName(typeof req.query.category === 'string' ? req.query.category : '');
       const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
       const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'newest';
-      const realOnly = req.query.realOnly === '1';
 
-      const [worksRes, demoWorksRaw, demoOrders, profilesMap, workCategoriesMap] = await Promise.all([
+      const [worksRes, profilesMap, workCategoriesMap] = await Promise.all([
         supabase
           .from('works')
           .select('id, user_id, student_name, title, description, price, category, image_url, file_url, created_at')
           .order('created_at', { ascending: false }),
-        getDemoWorks(),
-        getDemoOrders(),
         getStudentProfilesMap(),
         getWorkCategoriesMap(),
       ]);
@@ -2427,12 +2243,7 @@ export async function createApp() {
         ...w,
         category: workCategoriesMap[w.id] || w.category,
       }));
-      const userIds = Array.from(
-        new Set([
-          ...workList.map((w) => w.user_id).filter(Boolean),
-          ...demoWorksRaw.map((d) => d.user_id).filter((uid) => uid && !uid.startsWith('demo-student-')),
-        ])
-      );
+      const userIds = Array.from(new Set(workList.map((w) => w.user_id).filter(Boolean)));
       const workIds = workList.map((w) => w.id);
 
       const userMap = new Map<string, { username: string; full_name: string; phone: string; major: string; is_banned: boolean }>();
@@ -2466,14 +2277,19 @@ export async function createApp() {
       }
 
       const completedAgg = new Map<string, number>();
-      for (const ord of [...(ordersRes.data ?? []), ...demoOrders]) {
+      for (const ord of ordersRes.data ?? []) {
         if (isDeliveredStatus(ord.status)) {
           completedAgg.set(ord.work_id, (completedAgg.get(ord.work_id) || 0) + 1);
         }
       }
 
-      const realEnriched = workList
-        .filter((w) => !userMap.get(w.user_id)?.is_banned)
+      let enriched = workList
+        .filter((w) => {
+          const author = userMap.get(w.user_id);
+          if (author?.is_banned) return false;
+          if (author && !isRealStudentAccount({ id: w.user_id, username: author.username })) return false;
+          return true;
+        })
         .map((w) => {
           const author = userMap.get(w.user_id);
           const profile = resolveStudentProfile(
@@ -2500,45 +2316,6 @@ export async function createApp() {
           };
         });
 
-      const filteredDemos = demoWorksRaw
-        .filter((d) => !userMap.get(d.user_id)?.is_banned)
-        .map(sanitizeDemoWork);
-
-      const demoEnriched = filteredDemos.map((d) => {
-        const author = userMap.get(d.user_id);
-        const profile = author
-          ? resolveStudentProfile({ id: d.user_id, full_name: author.full_name, major: author.major }, profilesMap)
-          : null;
-        const isFemale = profile ? profile.gender === 'female' : d.student_gender === 'female';
-        const extraRev = reviewAgg.get(d.id);
-        const totalReviews = d.reviews_count + (extraRev ? extraRev.count : 0);
-        const avgRating =
-          extraRev && extraRev.count > 0
-            ? Number(((d.avg_rating * d.reviews_count + extraRev.sum) / totalReviews).toFixed(1))
-            : d.avg_rating;
-        return {
-          ...d,
-          student_name: profile ? (isFemale ? profile.alias_name : author!.full_name) : d.student_name,
-          student_phone: isFemale ? '' : (author?.phone || d.student_phone),
-          student_major: author?.major || d.student_major,
-          student_avatar: isFemale ? '' : (avatarMap[d.user_id] || ''),
-          student_gender: profile ? profile.gender : d.student_gender,
-          student_specialty: profile ? profile.specialty : d.student_specialty,
-          student_avatar_style: profile ? profile.avatar_style : d.student_avatar_style,
-          avg_rating: avgRating,
-          reviews_count: totalReviews,
-          completed_orders_count: d.completed_orders_count + (completedAgg.get(d.id) || 0),
-        };
-      });
-
-      const filteredRealEnriched = realOnly
-        ? realEnriched.filter((w) => {
-            const uname = (userMap.get(w.user_id)?.username || '').toLowerCase();
-            return !uname.startsWith('legacy_demo-') && !uname.startsWith('demo_');
-          })
-        : realEnriched;
-
-      let enriched = realOnly ? [...filteredRealEnriched] : [...filteredRealEnriched, ...demoEnriched];
       if (category) {
         enriched = enriched.filter((w) => normalizeCategoryName(w.category) === category);
       }
@@ -2572,71 +2349,13 @@ export async function createApp() {
     }
   });
 
-  // Public single work detail (strict female privacy: no phone, no personal avatar, pseudonym only)
+  // Public single work detail (strictly real Supabase data + strict female privacy)
   app.get('/api/works/:id', async (req: Request, res: Response) => {
     try {
-      await ensureLegacyStudentsLinked();
       const { id } = req.params;
 
       if (id.startsWith('demo-work-')) {
-        const [demoWorks, allReviews, demoOrders, profilesMap, avatarMap] = await Promise.all([
-          getDemoWorks(),
-          getAllReviews(),
-          getDemoOrders(),
-          getStudentProfilesMap(),
-          getAvatarMap(),
-        ]);
-        const foundDemo = demoWorks.find((d) => d.id === id);
-        if (!foundDemo) {
-          res.status(404).json({ error: 'العمل غير موجود أو تم حذفه.' });
-          return;
-        }
-        const demoWork = sanitizeDemoWork(foundDemo);
-        let author: { full_name: string; phone: string; major: string; is_banned: boolean } | null = null;
-        if (!demoWork.user_id.startsWith('demo-student-')) {
-          const { data: u } = await supabase
-            .from('users')
-            .select('full_name, phone, major, is_banned')
-            .eq('id', demoWork.user_id)
-            .maybeSingle();
-          author = u ?? null;
-        }
-        if (author?.is_banned) {
-          res.status(404).json({ error: 'هذا العمل غير متاح حالياً.' });
-          return;
-        }
-        const profile = author
-          ? resolveStudentProfile({ id: demoWork.user_id, full_name: author.full_name, major: author.major }, profilesMap)
-          : null;
-        const isFemale = profile ? profile.gender === 'female' : demoWork.student_gender === 'female';
-
-        const workReviews = allReviews.filter((r) => r.work_id === demoWork.id);
-        const extraSum = workReviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0);
-        const totalReviews = demoWork.reviews_count + workReviews.length;
-        const avgRating =
-          workReviews.length > 0
-            ? Number(((demoWork.avg_rating * demoWork.reviews_count + extraSum) / totalReviews).toFixed(1))
-            : demoWork.avg_rating;
-        const extraCompleted = demoOrders.filter(
-          (o) => o.work_id === demoWork.id && isDeliveredStatus(o.status)
-        ).length;
-
-        res.json({
-          work: {
-            ...demoWork,
-            student_name: profile ? (isFemale ? profile.alias_name : author!.full_name) : demoWork.student_name,
-            student_phone: isFemale ? '' : (author?.phone || demoWork.student_phone),
-            student_major: author?.major || demoWork.student_major,
-            student_avatar: isFemale ? '' : (avatarMap[demoWork.user_id] || ''),
-            student_gender: profile ? profile.gender : demoWork.student_gender,
-            student_specialty: profile ? profile.specialty : demoWork.student_specialty,
-            student_avatar_style: profile ? profile.avatar_style : demoWork.student_avatar_style,
-            avg_rating: avgRating,
-            reviews_count: totalReviews,
-            completed_orders_count: demoWork.completed_orders_count + extraCompleted,
-          },
-          reviews: workReviews,
-        });
+        res.status(404).json({ error: 'العمل غير موجود أو تم حذفه.' });
         return;
       }
 
@@ -3742,15 +3461,13 @@ export async function createApp() {
     }
   });
 
-  // Public: GTI Talents Directory (/talents & /companies) with strict female privacy & unified legacy+real cards
+  // Public: GTI Talents Directory (/talents & /companies) strictly from real Supabase accounts & works
   app.get('/api/talents', async (req: Request, res: Response) => {
     try {
-      await ensureLegacyStudentsLinked();
       const specialty = typeof req.query.specialty === 'string' ? req.query.specialty.trim() : '';
       const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-      const realOnly = req.query.realOnly === '1';
 
-      const [studentsRes, worksRes, ordersRes, allReviews, avatarMap, profilesMap, demoWorksRaw, demoOrders, workCategoriesMap] =
+      const [studentsRes, worksRes, ordersRes, allReviews, avatarMap, profilesMap, workCategoriesMap] =
         await Promise.all([
           supabase
             .from('users')
@@ -3762,23 +3479,19 @@ export async function createApp() {
           getAllReviews(),
           getAvatarMap(),
           getStudentProfilesMap(),
-          realOnly ? Promise.resolve([] as DemoWorkRecord[]) : getDemoWorks(),
-          realOnly ? Promise.resolve([] as DemoOrderRecord[]) : getDemoOrders(),
           getWorkCategoriesMap(),
         ]);
 
-      const filteredStudentsData = realOnly
-        ? (studentsRes.data ?? []).filter((s) => {
-            const uname = (s.username || '').toLowerCase();
-            return !uname.startsWith('legacy_demo-') && !uname.startsWith('demo_');
-          })
-        : (studentsRes.data ?? []);
+      if (studentsRes.error && !isMissingTableError(studentsRes.error)) {
+        res.status(500).json({ error: 'تعذر تحميل قائمة مواهب GTI.' });
+        return;
+      }
 
+      const filteredStudentsData = (studentsRes.data ?? []).filter((s) => isRealStudentAccount(s));
       const realWorks = (worksRes.data ?? []).map((w) => ({
         ...w,
         category: workCategoriesMap[w.id] || w.category,
       }));
-      const realStudentIds = new Set(filteredStudentsData.map((s) => s.id));
 
       const worksByStudent = new Map<
         string,
@@ -3793,35 +3506,8 @@ export async function createApp() {
         worksByStudent.set(w.user_id, arr);
       }
 
-      // Attach linked demo works to their real student accounts (never duplicate!)
-      const demoWorksByRealStudent = new Map<string, DemoWorkRecord[]>();
-      const orphanDemosByStudent = new Map<string, DemoWorkRecord[]>();
-
-      for (const raw of demoWorksRaw) {
-        const d = sanitizeDemoWork(raw);
-        workOwner.set(d.id, d.user_id);
-        if (realStudentIds.has(d.user_id)) {
-          const list = demoWorksByRealStudent.get(d.user_id) || [];
-          list.push(d);
-          demoWorksByRealStudent.set(d.user_id, list);
-          const arr = worksByStudent.get(d.user_id) || [];
-          arr.push({
-            id: d.id,
-            title: d.title,
-            image_url: d.image_url,
-            price: d.price,
-            category: d.category,
-          });
-          worksByStudent.set(d.user_id, arr);
-        } else if (d.user_id.startsWith('demo-student-')) {
-          const list = orphanDemosByStudent.get(d.user_id) || [];
-          list.push(d);
-          orphanDemosByStudent.set(d.user_id, list);
-        }
-      }
-
       const completedByStudent = new Map<string, number>();
-      for (const ord of [...(ordersRes.data ?? []), ...demoOrders]) {
+      for (const ord of ordersRes.data ?? []) {
         if (isDeliveredStatus(ord.status)) {
           const ownerId = workOwner.get(ord.work_id);
           if (ownerId) {
@@ -3840,21 +3526,16 @@ export async function createApp() {
         reviewStatsByStudent.set(ownerId, cur);
       }
 
-      const realTalents = filteredStudentsData.map((st) => {
+      let allTalents = filteredStudentsData.map((st) => {
         const profile = resolveStudentProfile(st, profilesMap);
         const isFemale = profile.gender === 'female';
         const stWorks = worksByStudent.get(st.id) || [];
-        const linkedDemos = demoWorksByRealStudent.get(st.id) || [];
         const rev = reviewStatsByStudent.get(st.id);
 
-        const baseDemoRevCount = linkedDemos.reduce((acc, d) => acc + (d.reviews_count || 0), 0);
-        const baseDemoRevSum = linkedDemos.reduce((acc, d) => acc + (d.avg_rating || 0) * (d.reviews_count || 0), 0);
-        const baseDemoCompleted = linkedDemos.reduce((acc, d) => acc + (d.completed_orders_count || 0), 0);
-
-        const reviewsCount = (rev ? rev.count : 0) + baseDemoRevCount;
-        const totalSum = (rev ? rev.sum : 0) + baseDemoRevSum;
+        const reviewsCount = rev ? rev.count : 0;
+        const totalSum = rev ? rev.sum : 0;
         const avgRating = reviewsCount > 0 ? Number((totalSum / reviewsCount).toFixed(1)) : 0;
-        const completedCount = (completedByStudent.get(st.id) || 0) + baseDemoCompleted;
+        const completedCount = completedByStudent.get(st.id) || 0;
 
         return {
           id: st.id,
@@ -3881,47 +3562,6 @@ export async function createApp() {
           is_demo: false,
         };
       });
-
-      const orphanTalents = Array.from(orphanDemosByStudent.values()).map((items) => {
-        const first = items[0];
-        const isFemale = first.student_gender === 'female';
-        const workIds = items.map((w) => w.id);
-        const extraCompleted = demoOrders.filter((o) => workIds.includes(o.work_id) && isDeliveredStatus(o.status)).length;
-        const extraReviews = allReviews.filter((r) => workIds.includes(r.work_id) || r.student_id === first.user_id);
-        const totalReviews = first.reviews_count + extraReviews.length;
-        const extraSum = extraReviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0);
-        const avgRating =
-          extraReviews.length > 0
-            ? Number(((first.avg_rating * first.reviews_count + extraSum) / totalReviews).toFixed(1))
-            : first.avg_rating;
-
-        return {
-          id: first.user_id,
-          display_name: first.student_name,
-          gender: first.student_gender,
-          specialty: first.student_specialty,
-          major: first.student_major,
-          skills: first.student_skills,
-          bio: '',
-          phone: isFemale ? '' : first.student_phone,
-          avatar_url: '',
-          avatar_style: first.student_avatar_style,
-          avg_rating: avgRating,
-          reviews_count: totalReviews,
-          works_count: items.length,
-          completed_orders_count: first.completed_orders_count + extraCompleted,
-          preview_works: items.slice(0, 3).map((w) => ({
-            id: w.id,
-            title: w.title,
-            image_url: w.image_url,
-            price: w.price,
-            category: w.category,
-          })),
-          is_demo: true,
-        };
-      });
-
-      let allTalents = realOnly ? [...realTalents] : [...realTalents, ...orphanTalents];
 
       if (specialty && TALENT_SPECIALTIES.includes(specialty as TalentSpecialty)) {
         allTalents = allTalents.filter((t) => t.specialty === specialty);
@@ -3951,14 +3591,13 @@ export async function createApp() {
     }
   });
 
-  // Public: Top 6 featured students ranked by rating (with strict female privacy, no duplicates)
+  // Public: Top 6 featured students ranked by rating (strictly real Supabase data + strict female privacy)
   app.get('/api/students/top', async (_req: Request, res: Response) => {
     try {
-      await ensureLegacyStudentsLinked();
-      const [studentsRes, worksRes, ordersRes, allReviews, avatarMap, profilesMap, demoWorksRaw, demoOrders] = await Promise.all([
+      const [studentsRes, worksRes, ordersRes, allReviews, avatarMap, profilesMap] = await Promise.all([
         supabase
           .from('users')
-          .select('id, full_name, major, phone, is_banned')
+          .select('id, username, full_name, major, phone, is_banned')
           .eq('role', 'student')
           .eq('is_banned', false),
         supabase.from('works').select('id, user_id'),
@@ -3966,11 +3605,9 @@ export async function createApp() {
         getAllReviews(),
         getAvatarMap(),
         getStudentProfilesMap(),
-        getDemoWorks(),
-        getDemoOrders(),
       ]);
 
-      const realStudentIds = new Set((studentsRes.data ?? []).map((s) => s.id));
+      const realStudents = (studentsRes.data ?? []).filter((s) => isRealStudentAccount(s));
       const worksByStudent = new Map<string, string[]>();
       const workOwner = new Map<string, string>();
       for (const w of worksRes.data ?? []) {
@@ -3980,25 +3617,8 @@ export async function createApp() {
         worksByStudent.set(w.user_id, list);
       }
 
-      const demoByRealStudent = new Map<string, DemoWorkRecord[]>();
-      const orphanDemos: DemoWorkRecord[] = [];
-      for (const raw of demoWorksRaw) {
-        const d = sanitizeDemoWork(raw);
-        workOwner.set(d.id, d.user_id);
-        if (realStudentIds.has(d.user_id)) {
-          const arr = worksByStudent.get(d.user_id) || [];
-          arr.push(d.id);
-          worksByStudent.set(d.user_id, arr);
-          const list = demoByRealStudent.get(d.user_id) || [];
-          list.push(d);
-          demoByRealStudent.set(d.user_id, list);
-        } else if (d.user_id.startsWith('demo-student-')) {
-          orphanDemos.push(d);
-        }
-      }
-
       const completedByStudent = new Map<string, number>();
-      for (const ord of [...(ordersRes.data ?? []), ...demoOrders]) {
+      for (const ord of ordersRes.data ?? []) {
         if (isDeliveredStatus(ord.status)) {
           const ownerId = workOwner.get(ord.work_id);
           if (ownerId) {
@@ -4017,52 +3637,32 @@ export async function createApp() {
         reviewStatsByStudent.set(ownerId, cur);
       }
 
-      const realRanked = (studentsRes.data ?? []).map((st) => {
-        const profile = resolveStudentProfile(st, profilesMap);
-        const isFemale = profile.gender === 'female';
-        const linkedDemos = demoByRealStudent.get(st.id) || [];
-        const r = reviewStatsByStudent.get(st.id);
-        const baseRevCount = linkedDemos.reduce((acc, d) => acc + (d.reviews_count || 0), 0);
-        const baseRevSum = linkedDemos.reduce((acc, d) => acc + (d.avg_rating || 0) * (d.reviews_count || 0), 0);
-        const baseCompleted = linkedDemos.reduce((acc, d) => acc + (d.completed_orders_count || 0), 0);
+      const ranked = realStudents
+        .map((st) => {
+          const profile = resolveStudentProfile(st, profilesMap);
+          const isFemale = profile.gender === 'female';
+          const r = reviewStatsByStudent.get(st.id);
 
-        const reviewsCount = (r ? r.count : 0) + baseRevCount;
-        const totalSum = (r ? r.sum : 0) + baseRevSum;
-        const avgRating = reviewsCount > 0 ? Number((totalSum / reviewsCount).toFixed(1)) : 0;
-        const worksCount = (worksByStudent.get(st.id) || []).length;
-        const completedCount = (completedByStudent.get(st.id) || 0) + baseCompleted;
-        return {
-          id: st.id,
-          full_name: isFemale ? profile.alias_name : st.full_name,
-          major: st.major,
-          phone: isFemale ? '' : (st.phone || ''),
-          avatar_url: isFemale ? '' : (avatarMap[st.id] || ''),
-          gender: profile.gender,
-          specialty: profile.specialty,
-          avatar_style: profile.avatar_style,
-          avg_rating: avgRating,
-          reviews_count: reviewsCount,
-          works_count: worksCount,
-          completed_orders_count: completedCount,
-        };
-      });
-
-      const orphanRanked = orphanDemos.map((d) => ({
-        id: d.user_id,
-        full_name: d.student_name,
-        major: d.student_major,
-        phone: d.student_gender === 'female' ? '' : d.student_phone,
-        avatar_url: '',
-        gender: d.student_gender,
-        specialty: d.student_specialty,
-        avatar_style: d.student_avatar_style,
-        avg_rating: d.avg_rating,
-        reviews_count: d.reviews_count,
-        works_count: 1,
-        completed_orders_count: d.completed_orders_count,
-      }));
-
-      const ranked = [...realRanked, ...orphanRanked]
+          const reviewsCount = r ? r.count : 0;
+          const totalSum = r ? r.sum : 0;
+          const avgRating = reviewsCount > 0 ? Number((totalSum / reviewsCount).toFixed(1)) : 0;
+          const worksCount = (worksByStudent.get(st.id) || []).length;
+          const completedCount = completedByStudent.get(st.id) || 0;
+          return {
+            id: st.id,
+            full_name: isFemale ? profile.alias_name : st.full_name,
+            major: st.major,
+            phone: isFemale ? '' : (st.phone || ''),
+            avatar_url: isFemale ? '' : (avatarMap[st.id] || ''),
+            gender: profile.gender,
+            specialty: profile.specialty,
+            avatar_style: profile.avatar_style,
+            avg_rating: avgRating,
+            reviews_count: reviewsCount,
+            works_count: worksCount,
+            completed_orders_count: completedCount,
+          };
+        })
         .sort(
           (a, b) =>
             b.avg_rating - a.avg_rating ||
@@ -4078,80 +3678,35 @@ export async function createApp() {
     }
   });
 
-  // Public: Student profile page (/student/:id) with strict female privacy (merges real + linked legacy works)
+  // Public: Student profile page (/student/:id) strictly from real Supabase data + strict female privacy
   app.get('/api/students/:id', async (req: Request, res: Response) => {
     try {
-      await ensureLegacyStudentsLinked();
       const rawId = req.params.id;
-      const legacyMap = await getLegacyStudentMap();
-      const id = rawId.startsWith('demo-student-') && legacyMap[rawId] ? legacyMap[rawId] : rawId;
-
-      if (id.startsWith('demo-student-')) {
-        const [demoWorks, demoOrders, allReviews] = await Promise.all([
-          getDemoWorks(),
-          getDemoOrders(),
-          getAllReviews(),
-        ]);
-        const studentDemoWorks = demoWorks.filter((d) => d.user_id === id).map(sanitizeDemoWork);
-        if (studentDemoWorks.length === 0) {
-          res.status(404).json({ error: 'حساب الطالب غير موجود.' });
-          return;
-        }
-        const first = studentDemoWorks[0];
-        const isFemale = first.student_gender === 'female';
-        const workIds = studentDemoWorks.map((w) => w.id);
-        const studentOrders = demoOrders.filter((o) => workIds.includes(o.work_id));
-        const extraCompleted = studentOrders.filter((o) => isDeliveredStatus(o.status)).length;
-        const extraReviews = allReviews.filter((r) => workIds.includes(r.work_id) || r.student_id === id);
-
-        const totalReviews = first.reviews_count + extraReviews.length;
-        const totalCompleted = first.completed_orders_count + extraCompleted;
-
-        res.json({
-          student: {
-            id: first.user_id,
-            full_name: first.student_name,
-            major: first.student_major,
-            phone: isFemale ? '' : first.student_phone,
-            avatar_url: '',
-            gender: first.student_gender,
-            specialty: first.student_specialty,
-            avatar_style: first.student_avatar_style,
-            skills: first.student_skills,
-            created_at: first.created_at,
-            avg_rating: first.avg_rating,
-            reviews_count: totalReviews,
-            works_count: studentDemoWorks.length,
-            orders_count: totalCompleted + studentOrders.length,
-            completed_orders_count: totalCompleted,
-          },
-          works: studentDemoWorks,
-        });
+      if (rawId.startsWith('demo-student-')) {
+        res.status(404).json({ error: 'حساب الطالب غير موجود.' });
         return;
       }
 
-      const [studentRes, worksRes, allReviews, avatarMap, profilesMap, demoWorksRaw, demoOrders, workCategoriesMap] = await Promise.all([
+      const [studentRes, worksRes, allReviews, avatarMap, profilesMap, workCategoriesMap] = await Promise.all([
         supabase
           .from('users')
-          .select('id, full_name, phone, major, role, is_banned, created_at')
-          .eq('id', id)
+          .select('id, username, full_name, phone, major, role, is_banned, created_at')
+          .eq('id', rawId)
           .eq('role', 'student')
           .maybeSingle(),
         supabase
           .from('works')
           .select('*')
-          .eq('user_id', id)
+          .eq('user_id', rawId)
           .order('created_at', { ascending: false }),
         getAllReviews(),
         getAvatarMap(),
         getStudentProfilesMap(),
-        getDemoWorks(),
-        getDemoOrders(),
         getWorkCategoriesMap(),
       ]);
 
       const student = studentRes.data;
-      if (studentRes.error || !student || student.is_banned) {
+      if (studentRes.error || !student || student.is_banned || !isRealStudentAccount(student)) {
         res.status(404).json({ error: 'حساب الطالب غير موجود.' });
         return;
       }
@@ -4163,21 +3718,16 @@ export async function createApp() {
         ...w,
         category: workCategoriesMap[w.id] || w.category,
       }));
-      const linkedDemos = demoWorksRaw.filter((d) => d.user_id === id).map(sanitizeDemoWork);
       const realWorkIds = studentWorks.map((w) => w.id);
-      const demoWorkIds = linkedDemos.map((d) => d.id);
-      const allWorkIds = [...realWorkIds, ...demoWorkIds];
 
       const { data: ordersData } =
         realWorkIds.length > 0
           ? await supabase.from('orders').select('id, work_id, status').in('work_id', realWorkIds)
           : { data: [] as Array<{ id: string; work_id: string; status: string }> };
 
-      const matchingDemoOrders = demoOrders.filter((o) => demoWorkIds.includes(o.work_id));
-
       const completedByWork = new Map<string, number>();
-      let totalCompletedOrders = linkedDemos.reduce((acc, d) => acc + (d.completed_orders_count || 0), 0);
-      for (const ord of [...(ordersData ?? []), ...matchingDemoOrders]) {
+      let totalCompletedOrders = 0;
+      for (const ord of ordersData ?? []) {
         if (isDeliveredStatus(ord.status)) {
           totalCompletedOrders += 1;
           completedByWork.set(ord.work_id, (completedByWork.get(ord.work_id) || 0) + 1);
@@ -4185,10 +3735,10 @@ export async function createApp() {
       }
 
       const reviewsByWork = new Map<string, { sum: number; count: number }>();
-      let studentReviewSum = linkedDemos.reduce((acc, d) => acc + (d.avg_rating || 0) * (d.reviews_count || 0), 0);
-      let studentReviewCount = linkedDemos.reduce((acc, d) => acc + (d.reviews_count || 0), 0);
+      let studentReviewSum = 0;
+      let studentReviewCount = 0;
       for (const rev of allReviews) {
-        if (rev.student_id === id || allWorkIds.includes(rev.work_id)) {
+        if (rev.student_id === student.id || realWorkIds.includes(rev.work_id)) {
           studentReviewSum += Number(rev.rating) || 0;
           studentReviewCount += 1;
           const cur = reviewsByWork.get(rev.work_id) || { sum: 0, count: 0 };
@@ -4198,7 +3748,7 @@ export async function createApp() {
         }
       }
 
-      const enrichedRealWorks = studentWorks.map((w) => {
+      const enrichedWorks = studentWorks.map((w) => {
         const rev = reviewsByWork.get(w.id);
         return {
           ...w,
@@ -4216,29 +3766,6 @@ export async function createApp() {
         };
       });
 
-      const enrichedDemoWorks = linkedDemos.map((d) => {
-        const extraRev = reviewsByWork.get(d.id);
-        const totalWorkReviews = d.reviews_count + (extraRev ? extraRev.count : 0);
-        const avgWorkRating =
-          extraRev && extraRev.count > 0
-            ? Number(((d.avg_rating * d.reviews_count + extraRev.sum) / totalWorkReviews).toFixed(1))
-            : d.avg_rating;
-        return {
-          ...d,
-          student_name: isFemale ? profile.alias_name : student.full_name,
-          student_phone: isFemale ? '' : (student.phone || d.student_phone),
-          student_major: student.major || d.student_major,
-          student_avatar: isFemale ? '' : (avatarMap[student.id] || ''),
-          student_gender: profile.gender,
-          student_specialty: profile.specialty,
-          student_avatar_style: profile.avatar_style,
-          avg_rating: avgWorkRating,
-          reviews_count: totalWorkReviews,
-          completed_orders_count: d.completed_orders_count + (completedByWork.get(d.id) || 0),
-        };
-      });
-
-      const combinedWorks = [...enrichedRealWorks, ...enrichedDemoWorks];
       const walletPublic = getPrimaryWalletPublicInfo(profile);
 
       res.json({
@@ -4260,11 +3787,11 @@ export async function createApp() {
           avg_rating:
             studentReviewCount > 0 ? Number((studentReviewSum / studentReviewCount).toFixed(1)) : 0,
           reviews_count: studentReviewCount,
-          works_count: combinedWorks.length,
-          orders_count: (ordersData ?? []).length + matchingDemoOrders.length,
+          works_count: enrichedWorks.length,
+          orders_count: (ordersData ?? []).length,
           completed_orders_count: totalCompletedOrders,
         },
-        works: combinedWorks,
+        works: enrichedWorks,
       });
     } catch {
       res.status(500).json({ error: 'تعذر تحميل بروفايل الطالب.' });
@@ -5289,18 +4816,16 @@ export async function createApp() {
     }
   });
 
-  // Admin Overview (Owner, Lead Teacher Amani Ai, & Department-Scoped Teachers)
+  // Admin Overview (Owner, Lead Teacher Amani Ai, & Department-Scoped Teachers) — Strictly Real Supabase Data
   app.get('/api/admin/overview', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      await Promise.all([ensureLegacyStudentsLinked(), enforceCommissionDeadlines()]);
+      await enforceCommissionDeadlines();
       const [
         studentsRes,
         teachersRes,
         worksRes,
         ordersRes,
         allReviews,
-        demoWorks,
-        demoOrders,
         workCategoriesMap,
         profilesMap,
         teacherProfilesMap,
@@ -5326,8 +4851,6 @@ export async function createApp() {
           .select('*')
           .order('created_at', { ascending: false }),
         getAllReviews(),
-        getDemoWorks(),
-        getDemoOrders(),
         getWorkCategoriesMap(),
         getStudentProfilesMap(),
         getTeacherProfilesMap(),
@@ -5343,28 +4866,32 @@ export async function createApp() {
       const leadTeacher = isLeadTeacher(req.user!, teacherProfilesMap);
       const deptScope = getTeacherDepartmentScope(req.user!, teacherProfilesMap);
 
-      const allStudents = (studentsRes.data ?? []).map((st) => {
-        const prof = resolveStudentProfile(st, profilesMap);
-        return {
-          ...st,
-          gender: prof.gender,
-          specialty: prof.specialty,
-          alias_name: prof.alias_name,
-        };
-      });
+      const allStudents = (studentsRes.data ?? [])
+        .filter((st) => isRealStudentAccount(st))
+        .map((st) => {
+          const prof = resolveStudentProfile(st, profilesMap);
+          return {
+            ...st,
+            gender: prof.gender,
+            specialty: prof.specialty,
+            alias_name: prof.alias_name,
+          };
+        });
       const allTeachers = (teachersRes.data ?? []).map((t) => ({
         ...t,
         teacher_specialty: teacherProfilesMap[t.id]?.specialty || t.major,
         is_lead_teacher: isLeadTeacher(t, teacherProfilesMap),
       }));
 
-      const realWorks = (worksRes.data ?? []).map((w) => ({
-        ...w,
-        category: workCategoriesMap[w.id] || w.category,
-        is_demo: false,
-      }));
-      const allWorks = [...realWorks, ...demoWorks];
-      const rawOrders = [...(ordersRes.data ?? []), ...demoOrders];
+      const realStudentIds = new Set(allStudents.map((s) => s.id));
+      const allWorks = (worksRes.data ?? [])
+        .filter((w) => !w.user_id || realStudentIds.has(w.user_id) || !String(w.user_id).startsWith('demo-student-'))
+        .map((w) => ({
+          ...w,
+          category: workCategoriesMap[w.id] || w.category,
+          is_demo: false,
+        }));
+      const rawOrders = ordersRes.data ?? [];
 
       const studentMap = new Map(allStudents.map((s) => [s.id, s]));
       const workMap = new Map(allWorks.map((w) => [w.id, w]));

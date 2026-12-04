@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import type { Request, Response } from 'express';
 import { createApp } from '../server';
 
 let appPromise: ReturnType<typeof createApp> | null = null;
@@ -16,7 +17,8 @@ function restoreOriginalApiUrl(rawUrl?: string): string {
     const qs = parsed.searchParams.toString();
     return `/api/${cleanPath}${qs ? `?${qs}` : ''}`;
   }
-  return url;
+  const qs = parsed.searchParams.toString();
+  return `/api${qs ? `?${qs}` : ''}`;
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
@@ -25,5 +27,5 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     appPromise = createApp();
   }
   const app = await appPromise;
-  return app(req as Parameters<typeof app>[0], res as Parameters<typeof app>[1]);
+  return app(req as unknown as Request, res as unknown as Response);
 }
