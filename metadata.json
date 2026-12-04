@@ -1,0 +1,6 @@
+{
+  "name": "GTI-Market - سوق طلاب معهد GTI",
+  "description": "منصة سوق طلاب معهد GTI لعرض وبيع وطلب المشاريع والأعمال الطلابية في الاتصالات والبرمجة والمحاسبة والتصميم.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

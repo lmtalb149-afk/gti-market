@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Cairo', sans-serif;
+    --font-body: 'Tajawal', 'Cairo', sans-serif;
+  }
+
+  html {
+    font-family: var(--font-body);
+    direction: rtl;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes gti-shimmer {
+  0% {
+    transform: translateX(150%) skewX(-20deg);
+  }
+  60%, 100% {
+    transform: translateX(-150%) skewX(-20deg);
+  }
+}
+
+@keyframes gti-gentle-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.btn-luxury-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-luxury-shine:hover::after,
+.btn-add-work-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.38),
+    transparent
+  );
+  animation: gti-shimmer 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.btn-add-work-shimmer {
+  position: relative;
+  overflow: hidden;
+  animation: gti-gentle-float 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-add-work-shimmer,
+  .btn-add-work-shimmer::after,
+  .btn-luxury-shine:hover::after {
+    animation: none;
+  }
+}

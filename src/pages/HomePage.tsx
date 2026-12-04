@@ -1,0 +1,511 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ShoppingBag,
+  Users,
+  Building2,
+  ShieldCheck,
+  Sparkles,
+  ArrowLeft,
+  CheckCircle2,
+  Plus,
+  Quote,
+} from 'lucide-react';
+import type { Gender, TalentCardItem, Work } from '../types';
+import { HERO_SPLIT_IMAGE } from '../lib/constants';
+import { apiFetch } from '../lib/api';
+import { WorkCard } from '../components/WorkCard';
+import { TalentCard } from '../components/TalentCard';
+import { FemaleHireModal } from '../components/FemaleHireModal';
+import { MaleHireModal } from '../components/MaleHireModal';
+import { RoleLoginCards } from '../components/RoleLoginCards';
+import { StarRating } from '../components/StarRating';
+import { useAuth } from '../context/AuthContext';
+
+interface PublicStats {
+  studentsCount: number;
+  completedOrdersCount: number;
+  privacyPercentage: number;
+}
+
+const CLIENT_TESTIMONIALS = [
+  {
+    id: 't1',
+    quote: 'طلبت تصميم شعار ووصلني أسرع مما توقعت، وشغل احترافي',
+    author: 'عميلة، شركة صغيرة',
+  },
+  {
+    id: 't2',
+    quote: 'البنات شغلهم مرتب والتواصل كان عبر الإدارة وكان مريح',
+    author: 'صاحب شركة',
+  },
+  {
+    id: 't3',
+    quote: 'أول مرة أطلب خدمة وأنا مرتاحة، الخصوصية كانت أهم شي',
+    author: 'عميلة',
+  },
+] as const;
+
+export function HomePage() {
+  const { user } = useAuth();
+  const [works, setWorks] = useState<Work[]>([]);
+  const [talents, setTalents] = useState<TalentCardItem[]>([]);
+  const [stats, setStats] = useState<PublicStats | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const [requestTarget, setRequestTarget] = useState<{
+    studentId: string;
+    studentName: string;
+    studentSpecialty: string;
+    gender?: Gender;
+    mode: 'service' | 'hire';
+    defaultWorkType?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      setLoading(true);
+      try {
+        const [worksRes, talentsRes, statsRes] = await Promise.all([
+          apiFetch<{ works: Work[] }>('/api/works?sort=top_rated&realOnly=1'),
+          apiFetch<{ talents: TalentCardItem[] }>('/api/talents?realOnly=1'),
+          apiFetch<PublicStats>('/api/public-stats'),
+        ]);
+        if (active) {
+          const realWorks = (worksRes.works || []).filter(
+            (w) => !w.is_demo && !w.id.startsWith('demo-work-')
+          );
+          const realTalents = (talentsRes.talents || []).filter(
+            (t) => !t.is_demo && !t.id.startsWith('demo-student-') && t.works_count > 0
+          );
+          setWorks(realWorks);
+          setTalents(realTalents.slice(0, 6));
+          setStats(statsRes);
+        }
+      } catch {
+        // Keep clean empty state if initial fetch fails
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const publishTarget = user?.role === 'student' ? '/add-work' : '/register-student';
+  const featuredWorks = works.slice(0, 3);
+  const remainingWorks = works.slice(3);
+
+  const handleOpenService = (selected: Work) =>
+    setRequestTarget({
+      studentId: selected.user_id,
+      studentName: selected.student_name,
+      studentSpecialty: selected.student_specialty || selected.category,
+      gender: selected.student_gender,
+      mode: 'service',
+      defaultWorkType: `نفس الخدمة: ${selected.title}`,
+    });
+
+  const handleOpenHire = (selected: Work) =>
+    setRequestTarget({
+      studentId: selected.user_id,
+      studentName: selected.student_name,
+      studentSpecialty: selected.student_specialty || selected.category,
+      gender: selected.student_gender,
+      mode: 'hire',
+    });
+
+  return (
+    <div className="bg-white">
+      {/* 1. Full-Width Hero Cover Image FIRST after Header */}
+      <section className="w-full relative overflow-hidden bg-slate-900">
+        <div className="relative w-full h-[290px] sm:h-[400px] lg:h-[470px]">
+          <img
+            src={HERO_SPLIT_IMAGE}
+            alt="مواهب معهد GTI: طلاب وطالبات يبدعون في مساحة عمل منفصلة"
+            className="w-full h-full object-cover object-[center_30%] block select-none"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/55 to-slate-950/35" />
+
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+            <div className="max-w-3xl mx-auto space-y-2.5 sm:space-y-3">
+              <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-sky-300">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>GTI-Market · نظام إشراف آمن 100%</span>
+              </div>
+
+              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white leading-tight drop-shadow-md">
+                أعمالك تتكلم عنك
+              </h1>
+
+              <p className="text-xs sm:text-lg lg:text-xl font-bold text-slate-100 leading-relaxed max-w-2xl mx-auto drop-shadow-xs">
+                بيئة مهنية تحفظ الخصوصية وتبرز جودة أعمال الطلاب والطالبات أمام العملاء والشركات
+              </p>
+
+              <p className="text-xs sm:text-base font-extrabold text-amber-300">
+                بيع خدمتك اليوم، وابنِ مستقبلك بكرا
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Single Set of 3 Core Buttons directly BELOW Hero + 3. Role Login Cards */}
+      <section className="bg-gradient-to-b from-[#EFF6FF]/70 via-white to-white border-b border-slate-200/70">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-5 pb-6 space-y-5">
+          <div className="flex flex-wrap sm:grid sm:grid-cols-3 items-center justify-center gap-2 sm:gap-4 max-w-2xl mx-auto">
+            <Link
+              to="/services"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-full bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-base font-extrabold shadow-md shadow-[#2563EB]/25 transition-all hover:scale-[1.03] active:scale-95 whitespace-nowrap"
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>سوق الخدمات</span>
+            </Link>
+
+            <Link
+              to="/talents"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-full bg-[#7C3AED] hover:bg-purple-700 text-white text-xs sm:text-base font-extrabold shadow-md shadow-[#7C3AED]/25 transition-all hover:scale-[1.03] active:scale-95 whitespace-nowrap"
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>مواهب GTI</span>
+            </Link>
+
+            <Link
+              to="/companies"
+              className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-full bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-base font-extrabold shadow-md transition-all hover:scale-[1.03] active:scale-95 whitespace-nowrap"
+            >
+              <Building2 className="w-4 h-4 shrink-0" />
+              <span>للشركات</span>
+            </Link>
+          </div>
+
+          <div className="max-w-5xl mx-auto">
+            <RoleLoginCards />
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Real Published Works Showcase: Top 3 Featured Works with light gold border + Remaining Works below */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-12 space-y-10">
+        {loading ? (
+          <div className="space-y-4">
+            <div className="h-7 w-44 bg-slate-200 rounded animate-pulse" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="rounded-2xl border border-slate-200 h-80 bg-slate-100 animate-pulse" />
+              ))}
+            </div>
+          </div>
+        ) : works.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center space-y-4">
+            <Sparkles className="w-8 h-8 mx-auto text-[#7C3AED]" />
+            <p className="text-base sm:text-lg text-[#0F172A] font-extrabold">
+              كن أول من ينشر عمله
+            </p>
+            <Link
+              to={publishTarget}
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-xs sm:text-sm font-extrabold shadow-sm hover:brightness-110 transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{user?.role === 'student' ? 'أضف عملك الآن' : 'سجل كطالب وانشر عملك'}</span>
+            </Link>
+          </div>
+        ) : (
+          <>
+            {/* Top 3 Real Featured Works */}
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-amber-200/80 pb-3">
+                <div>
+                  <div className="text-xs font-extrabold text-amber-700">اختيارات المنصة المتقدمة</div>
+                  <h2 className="text-xl sm:text-3xl font-extrabold text-[#0F172A] mt-0.5">
+                    أعمال مميزة
+                  </h2>
+                </div>
+                <Link
+                  to="/services"
+                  className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#7C3AED] hover:text-[#2563EB] transition-colors whitespace-nowrap"
+                >
+                  <span>تصفح كل سوق الخدمات</span>
+                  <ArrowLeft className="w-4 h-4" />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {featuredWorks.map((work) => (
+                  <WorkCard
+                    key={work.id}
+                    work={work}
+                    featured
+                    onServiceRequest={handleOpenService}
+                    onHireRequest={handleOpenHire}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Remaining Real Works Below */}
+            {remainingWorks.length > 0 && (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-200/80 pb-3">
+                  <div>
+                    <div className="text-xs font-extrabold text-[#2563EB]">بيع وشراء فوري</div>
+                    <h2 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] mt-0.5">
+                      باقي أعمال وخدمات سوق GTI
+                    </h2>
+                  </div>
+                  <Link
+                    to="/services"
+                    className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#2563EB] hover:text-[#7C3AED] transition-colors whitespace-nowrap"
+                  >
+                    <span>عرض جميع الأعمال</span>
+                    <ArrowLeft className="w-4 h-4" />
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {remainingWorks.map((work) => (
+                    <WorkCard
+                      key={work.id}
+                      work={work}
+                      onServiceRequest={handleOpenService}
+                      onHireRequest={handleOpenHire}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* 5. About Us Section ("من نحن؟ قصة GTI") + Live Database Numbers (Direct Display, No 0 Counter) */}
+      <section className="bg-gradient-to-b from-[#EFF6FF]/60 via-slate-50/70 to-white border-t border-b border-slate-200/80 py-12">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="text-center max-w-3xl mx-auto space-y-3">
+            <div className="text-xs font-extrabold text-[#7C3AED]">رؤيتنا ورسالتنا في معهد GTI</div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A]">
+              من نحن؟ قصة GTI
+            </h2>
+            <p className="text-sm sm:text-base text-slate-700 leading-relaxed font-medium">
+              بدأنا من معهد GTI، طلاب وطالبات يتعلمون ويشتغلون بمهارة. والهدف أن تكون أعمالهم مصدر دخل حقيقي لهم، في بيئة مهنية تحفظ خصوصية الجميع، وخصوصاً الطالبات، بحيث تظهر أعمالهن بدون صور شخصية وبدون كشف هويتهن، وبإشراف أساتذة ومتابعة إدارة تحمي الجميع.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
+            <div className="rounded-2xl bg-white border border-slate-200/90 px-5 py-6 text-center shadow-xs space-y-1.5">
+              <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#2563EB] tabular-nums">
+                {stats ? stats.studentsCount : '—'}
+              </div>
+              <div className="text-xs sm:text-sm font-extrabold text-[#0F172A]">
+                طالب وطالبة مسجلة
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-slate-200/90 px-5 py-6 text-center shadow-xs space-y-1.5">
+              <div className="text-3xl sm:text-4xl font-black tracking-tight text-[#2563EB] tabular-nums">
+                {stats ? stats.completedOrdersCount : '—'}
+              </div>
+              <div className="text-xs sm:text-sm font-extrabold text-[#0F172A]">
+                طلب مكتمل
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-slate-200/90 px-5 py-6 text-center shadow-xs space-y-1.5">
+              <div
+                dir="ltr"
+                className="text-3xl sm:text-4xl font-black tracking-tight text-[#2563EB] tabular-nums"
+              >
+                {stats ? `${stats.privacyPercentage}%` : '100%'}
+              </div>
+              <div className="text-xs sm:text-sm font-extrabold text-[#0F172A]">
+                خصوصية محمية
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Client Testimonials Section ("آراء عملائنا") */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-6">
+        <div className="text-center max-w-2xl mx-auto space-y-1.5">
+          <div className="text-xs font-extrabold text-[#2563EB]">ثقة العملاء والشركات</div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A]">
+            آراء عملائنا
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {CLIENT_TESTIMONIALS.map((item) => (
+            <article
+              key={item.id}
+              className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-xs flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <StarRating rating={5} size="sm" />
+                  <Quote className="w-5 h-5 text-[#7C3AED]/40 shrink-0" />
+                </div>
+                <p className="text-sm sm:text-base font-bold text-[#0F172A] leading-relaxed">
+                  &ldquo;{item.quote}&rdquo;
+                </p>
+              </div>
+              <div className="pt-3 border-t border-slate-100 text-xs font-extrabold text-slate-600">
+                {item.author}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* 7. Real Published GTI Talents Preview (only when real talents exist) */}
+      {talents.length > 0 && (
+        <section className="bg-slate-50/70 border-t border-b border-slate-200/70 py-12">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-slate-200/80 pb-4">
+              <div>
+                <div className="text-xs font-extrabold text-[#7C3AED]">مصمم · مسوق · مبرمج · محاسب · مصور</div>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] mt-0.5">
+                  مواهب معهد GTI
+                </h2>
+              </div>
+              <Link
+                to="/talents"
+                className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#2563EB] hover:text-[#7C3AED] transition-colors whitespace-nowrap"
+              >
+                <span>عرض دليل المواهب الكامل</span>
+                <ArrowLeft className="w-4 h-4" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {talents.map((talent) => (
+                <TalentCard
+                  key={talent.id}
+                  talent={talent}
+                  onServiceRequest={(t) =>
+                    setRequestTarget({
+                      studentId: t.id,
+                      studentName: t.display_name,
+                      studentSpecialty: t.specialty,
+                      gender: t.gender,
+                      mode: 'service',
+                    })
+                  }
+                  onHireRequest={(t) =>
+                    setRequestTarget({
+                      studentId: t.id,
+                      studentName: t.display_name,
+                      studentSpecialty: t.specialty,
+                      gender: t.gender,
+                      mode: 'hire',
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 8. Corporate Hiring & 3-Step Safe Supervision Strip */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+        <div className="rounded-3xl border border-slate-200 bg-gradient-to-l from-[#EFF6FF] via-white to-[#F5F3FF] p-6 sm:p-10 space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-2 max-w-2xl">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#7C3AED]">
+                <ShieldCheck className="w-4 h-4" />
+                <span>بوابة التوظيف للشركات والمؤسسات</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A]">
+                هل تبحث عن كوادر شابة جاهزة للعمل؟
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                في قسم للشركات تصفّح أعمال الطلاب والطالبات حسب التخصص، واطلب التوظيف مباشرة للطلاب أو عبر نظام الإشراف الآمن الثلاثي للطالبات دون أي كشف للبيانات الشخصية.
+              </p>
+            </div>
+            <Link
+              to="/companies"
+              className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[#0F172A] hover:bg-[#2563EB] text-white text-sm font-extrabold transition-colors whitespace-nowrap shrink-0 self-start lg:self-center"
+            >
+              <Building2 className="w-4 h-4" />
+              <span>دخول بوابة الشركات</span>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2563EB]">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>المرحلة الأولى · الطلب عبر الإدارة</span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                عند طلب أي طالبة تُرسل تفاصيل الشركة والميزانية لإدارة الموقع (774907728) ولوحة الأستاذة فوراً.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#7C3AED]">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>المرحلة الثانية · موافقة الأستاذة</span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                تراجع الأستاذة المشرفة الطلب أولاً وتتحقق من ملاءمته قبل وصول أي إشعار لحساب الطالبة.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>المرحلة الثالثة · قرار الطالبة</span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                بعد موافقة الأستاذة تظهر التفاصيل للطالبة فتختار &laquo;أقبل&raquo; أو &laquo;أعتذر&raquo; بحرية تامة.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Join / Publish CTA */}
+        <div className="rounded-3xl bg-gradient-to-l from-[#1E1B4B] via-[#0F172A] to-[#1E3A8A] p-8 sm:p-10 text-center text-white space-y-4 shadow-lg">
+          <h3 className="text-2xl sm:text-3xl font-extrabold">اعرض أعمالك وابدأ استقبال العملاء والشركات</h3>
+          <p className="text-sm sm:text-base text-slate-300 max-w-xl mx-auto">
+            انضم الآن إلى مجتمع طلاب وطالبات معهد GTI وابدأ ببناء معرض أعمالك الاحترافي اليوم.
+          </p>
+          <div className="pt-2">
+            <Link
+              to={publishTarget}
+              className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] hover:brightness-110 text-white font-extrabold text-base shadow-lg transition-transform hover:scale-105 active:scale-95"
+            >
+              <Plus className="w-5 h-5" />
+              <span>{user?.role === 'student' ? 'أضف عملك الآن' : 'انضم معنا الآن'}</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {requestTarget && requestTarget.gender === 'female' && (
+        <FemaleHireModal
+          studentId={requestTarget.studentId}
+          studentAlias={requestTarget.studentName}
+          studentSpecialty={requestTarget.studentSpecialty}
+          mode={requestTarget.mode}
+          defaultWorkType={requestTarget.defaultWorkType || ''}
+          isOpen={Boolean(requestTarget)}
+          onClose={() => setRequestTarget(null)}
+        />
+      )}
+
+      {requestTarget && requestTarget.gender !== 'female' && (
+        <MaleHireModal
+          studentId={requestTarget.studentId}
+          studentName={requestTarget.studentName}
+          studentSpecialty={requestTarget.studentSpecialty}
+          mode={requestTarget.mode}
+          defaultWorkType={requestTarget.defaultWorkType || ''}
+          isOpen={Boolean(requestTarget)}
+          onClose={() => setRequestTarget(null)}
+        />
+      )}
+    </div>
+  );
+}
