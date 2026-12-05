@@ -6,7 +6,11 @@ export interface SupabasePublicConfig {
 
 function cleanEnvValue(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+  return raw
+    .replace(/[\r\n\t]+/g, '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
 }
 
 function normalizeSupabaseUrl(raw: unknown): string {

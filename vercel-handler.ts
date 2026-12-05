@@ -1,16 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { NextFunction, Request, Response } from 'express';
-import { createApp } from '../server';
+import { createApp } from './server';
 
 let appPromise: ReturnType<typeof createApp> | null = null;
 
-function restoreOriginalApiUrl(rawUrl?: string): string {
+export function restoreOriginalApiUrl(rawUrl?: string): string {
   const url = rawUrl || '/api';
   try {
     const parsed = new URL(url, 'http://localhost');
-    if (parsed.pathname !== '/api/index' && parsed.pathname !== '/api/index.ts') {
-      return url;
-    }
     const vercelPath = parsed.searchParams.get('__vercel_path');
     if (vercelPath !== null) {
       parsed.searchParams.delete('__vercel_path');
@@ -18,8 +15,15 @@ function restoreOriginalApiUrl(rawUrl?: string): string {
       const qs = parsed.searchParams.toString();
       return `/api${cleanPath ? `/${cleanPath}` : ''}${qs ? `?${qs}` : ''}`;
     }
-    const qs = parsed.searchParams.toString();
-    return `/api${qs ? `?${qs}` : ''}`;
+    if (
+      parsed.pathname === '/api/index' ||
+      parsed.pathname === '/api/index.ts' ||
+      parsed.pathname === '/api/index.mjs'
+    ) {
+      const qs = parsed.searchParams.toString();
+      return `/api${qs ? `?${qs}` : ''}`;
+    }
+    return url;
   } catch {
     return url;
   }
@@ -65,11 +69,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         req as unknown as Request,
         res as unknown as Response,
         (err?: unknown) => {
-          if (err && !res.headersSent) {
-            console.error('Vercel API request error:', err);
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(JSON.stringify({ error: 'حدث خطأ غير متوقع في الخادم.' }));
+          if (!res.headersSent) {
+            if (err) {
+              console.error('Vercel API request error:', err);
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({ error: 'حدث خطأ غير متوقع في الخادم.' }));
+            } else {
+              res.statusCode = 404;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({ error: 'مسار API غير موجود.' }));
+            }
           }
           done();
         }

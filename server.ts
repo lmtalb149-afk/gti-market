@@ -15,7 +15,11 @@ try {
 }
 
 function cleanEnvString(raw?: string): string {
-  return (raw || '').trim().replace(/^["']+|["']+$/g, '').trim();
+  return (raw || '')
+    .replace(/[\r\n\t]+/g, '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
 }
 
 function normalizeSupabaseEndpoint(raw?: string): string {
@@ -39,12 +43,14 @@ const PORT = Number(process.env.PORT) || 3000;
 const SUPABASE_URL = normalizeSupabaseEndpoint(
   process.env.SUPABASE_URL ||
     process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
     process.env.SUPABASE_PUBLISHABLE_URL ||
     process.env.VITE_SUPABASE_PUBLISHABLE_URL
 );
 const SUPABASE_KEY = cleanEnvString(
   process.env.SUPABASE_ANON_KEY ||
     process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_PUBLISHABLE_KEY ||
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY
 );
@@ -116,16 +122,35 @@ function isDeliveredStatus(status?: string): boolean {
   return status === 'تم التسليم' || status === 'مكتمل';
 }
 
-const supabase = createClient(
-  isSupabaseConfigured ? SUPABASE_URL : 'https://placeholder.invalid',
-  isSupabaseConfigured ? SUPABASE_KEY : 'placeholder-anon-key',
-  {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
+function createSafeSupabaseClient() {
+  const fallbackClient = () =>
+    createClient('https://placeholder.invalid', 'placeholder-anon-key', {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+  if (!isSupabaseConfigured) {
+    return { client: fallbackClient(), configured: false };
   }
-);
+
+  try {
+    return {
+      client: createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+      }),
+      configured: true,
+    };
+  } catch {
+    return { client: fallbackClient(), configured: false };
+  }
+}
+
+const { client: supabase, configured: isSupabaseReady } = createSafeSupabaseClient();
 
 interface SessionPayload {
   id: string;
@@ -1740,7 +1765,7 @@ export async function createApp() {
 
   // Health & Supabase tables existence check
   app.get('/api/health', async (_req: Request, res: Response) => {
-    if (!isSupabaseConfigured) {
+    if (!isSupabaseReady) {
       res.status(503).json({
         ok: false,
         setupRequired: true,
@@ -1751,10 +1776,13 @@ export async function createApp() {
     }
 
     const missing: string[] = [];
+    let connectionError = '';
     for (const table of ['users', 'works', 'orders']) {
       const { error } = await supabase.from(table).select('id').limit(1);
       if (isMissingTableError(error)) {
         missing.push(table);
+      } else if (error && !connectionError) {
+        connectionError = error.message || 'تعذر الاتصال بقاعدة بيانات Supabase.';
       }
     }
 
@@ -1768,11 +1796,21 @@ export async function createApp() {
       return;
     }
 
+    if (connectionError) {
+      res.status(503).json({
+        ok: false,
+        setupRequired: true,
+        configMissing: true,
+        error: `تعذر الاتصال بقاعدة بيانات supabase.com: ${connectionError}`,
+      });
+      return;
+    }
+
     res.json({ ok: true, setupRequired: false });
   });
 
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-    if (!isSupabaseConfigured && req.path !== '/health') {
+    if (!isSupabaseReady && req.path !== '/health') {
       res.status(503).json({
         setupRequired: true,
         configMissing: true,
@@ -6184,6 +6222,14 @@ export async function createApp() {
     }
   });
 
+  app.get('/api', (_req: Request, res: Response) => {
+    res.json({ ok: true, service: 'GTI-Market API' });
+  });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'مسار API غير موجود.' });
+  });
+
   return app;
 }
 
@@ -6222,6 +6268,7 @@ async function startServer() {
 
 const isDirectEntry =
   typeof process.argv[1] === 'string' &&
+  typeof import.meta?.url === 'string' &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
 if (!process.env.VERCEL && isDirectEntry) {
