@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Building2, Search, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import type { TalentCardItem, TalentSpecialty } from '../types';
-import { TALENT_SPECIALTIES } from '../lib/constants';
+import { CATEGORIES, TALENT_SPECIALTIES } from '../lib/constants';
 import { apiFetch, ApiError } from '../lib/api';
 import { TalentCard } from '../components/TalentCard';
 import { FemaleHireModal } from '../components/FemaleHireModal';
@@ -119,7 +119,7 @@ export function CompaniesPage() {
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Specialty Tabs */}
+        {/* Specialty & Department Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -147,6 +147,19 @@ export function CompaniesPage() {
                 {sp}
               </button>
             ))}
+            <select
+              aria-label="تصفية حسب القسم التخصصي"
+              value={CATEGORIES.includes(selectedSpecialty as (typeof CATEGORIES)[number]) ? selectedSpecialty : ''}
+              onChange={(e) => setSelectedSpecialty(e.target.value)}
+              className="px-3.5 py-2 rounded-full border border-slate-300 bg-white text-xs sm:text-sm font-bold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            >
+              <option value="">أو اختر قسماً بالمعهد...</option>
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
@@ -168,10 +181,23 @@ export function CompaniesPage() {
             ))}
           </div>
         ) : filteredTalents.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 py-16 px-6 text-center space-y-2">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 py-16 px-6 text-center space-y-3">
             <Building2 className="w-8 h-8 mx-auto text-[#2563EB]" />
             <h2 className="text-lg font-extrabold text-[#0F172A]">لا توجد نتائج مطابقة في هذا التخصص</h2>
             <p className="text-sm text-slate-600">جرب عرض جميع التخصصات أو تعديل الفلتر.</p>
+            {(selectedSpecialty || searchQuery || genderFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSpecialty('');
+                  setSearchQuery('');
+                  setGenderFilter('all');
+                }}
+                className="px-5 py-2 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-[#0F172A] cursor-pointer"
+              >
+                عرض جميع المواهب
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">

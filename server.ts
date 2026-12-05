@@ -14,15 +14,11 @@ const PORT = Number(process.env.PORT) || 3000;
 const SUPABASE_URL = (
   process.env.SUPABASE_URL ||
   process.env.VITE_SUPABASE_URL ||
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
   ''
 ).trim();
 const SUPABASE_KEY = (
   process.env.SUPABASE_ANON_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.SUPABASE_KEY ||
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
   ''
 ).trim();
 const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
@@ -544,6 +540,115 @@ function defaultSkillsForMajor(major: string, specialty: TalentSpecialty): strin
 
 function normalizeCategoryName(raw: string): string {
   return (raw || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+const SPECIALTY_RELATED_DEPARTMENTS: Record<TalentSpecialty, string[]> = {
+  مصمم: ['التصميم الجرافيكي والمونتاج', 'التصميم الهندسي - AutoCAD و 3D'],
+  مسوق: ['التسويق', 'السكرتارية وإدارة المكاتب', 'مهارات الحاسوب ICDL'],
+  مبرمج: [
+    'برمجة المواقع والتطبيقات',
+    'الذكاء الاصطناعي وتحليل البيانات',
+    'الشبكات وأمن المعلومات',
+    'الاتصالات والألياف البصرية',
+    'صيانة وبرمجة الهواتف الذكية',
+  ],
+  محاسب: ['المحاسبة والأنظمة المصرفية'],
+  مصور: ['التصميم الجرافيكي والمونتاج'],
+  'كاتب بحوث': ['مهارات الحاسوب ICDL', 'السكرتارية وإدارة المكاتب'],
+};
+
+const DEPARTMENT_RELATED_SPECIALTIES: Record<string, TalentSpecialty[]> = {
+  'برمجة المواقع والتطبيقات': ['مبرمج'],
+  'الذكاء الاصطناعي وتحليل البيانات': ['مبرمج'],
+  'الشبكات وأمن المعلومات': ['مبرمج'],
+  'الاتصالات والألياف البصرية': ['مبرمج'],
+  'صيانة وبرمجة الهواتف الذكية': ['مبرمج'],
+  'التصميم الجرافيكي والمونتاج': ['مصمم', 'مصور'],
+  'التصميم الهندسي - AutoCAD و 3D': ['مصمم'],
+  'المحاسبة والأنظمة المصرفية': ['محاسب'],
+  'السكرتارية وإدارة المكاتب': ['كاتب بحوث', 'مسوق'],
+  'مهارات الحاسوب ICDL': ['كاتب بحوث', 'مسوق'],
+  التسويق: ['مسوق'],
+};
+
+function doesWorkMatchCategoryFilter(
+  work: { category: string; student_specialty?: string; student_major?: string },
+  requestedFilter: string
+): boolean {
+  const target = normalizeCategoryName(requestedFilter);
+  if (!target) return true;
+
+  const workCat = normalizeCategoryName(work.category);
+  if (workCat === target) return true;
+
+  const targetLower = target.toLowerCase();
+  const workCatLower = workCat.toLowerCase();
+
+  if (TALENT_SPECIALTIES.includes(target as TalentSpecialty)) {
+    const sp = target as TalentSpecialty;
+    if (normalizeCategoryName(work.student_specialty || '') === sp) {
+      return true;
+    }
+    const relatedDepts = SPECIALTY_RELATED_DEPARTMENTS[sp] || [];
+    if (relatedDepts.some((dept) => normalizeCategoryName(dept) === workCat)) {
+      return true;
+    }
+    if (workCatLower.includes(targetLower)) {
+      return true;
+    }
+    return false;
+  }
+
+  const mappedSpecialties = DEPARTMENT_RELATED_SPECIALTIES[target];
+  if (mappedSpecialties) {
+    const studentMajor = normalizeCategoryName(work.student_major || '');
+    if (
+      studentMajor === target &&
+      mappedSpecialties.some((sp) => normalizeCategoryName(sp) === workCat)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  return workCatLower === targetLower || workCatLower.includes(targetLower);
+}
+
+function doesTalentMatchCategoryFilter(
+  talent: {
+    specialty: string;
+    major: string;
+    preview_works?: Array<{ category: string }>;
+  },
+  requestedFilter: string
+): boolean {
+  const target = normalizeCategoryName(requestedFilter);
+  if (!target) return true;
+
+  const sp = normalizeCategoryName(talent.specialty);
+  const major = normalizeCategoryName(talent.major);
+  if (sp === target || major === target) return true;
+
+  if (TALENT_SPECIALTIES.includes(target as TalentSpecialty)) {
+    const relatedDepts = SPECIALTY_RELATED_DEPARTMENTS[target as TalentSpecialty] || [];
+    if (relatedDepts.some((d) => normalizeCategoryName(d) === major)) return true;
+  }
+
+  if (
+    (talent.preview_works || []).some((pw) =>
+      doesWorkMatchCategoryFilter(
+        { category: pw.category, student_specialty: talent.specialty, student_major: talent.major },
+        target
+      )
+    )
+  ) {
+    return true;
+  }
+
+  return (
+    sp.toLowerCase().includes(target.toLowerCase()) ||
+    major.toLowerCase().includes(target.toLowerCase())
+  );
 }
 
 function toLegacyDbWorkCategory(category: string): 'برمجة' | 'تصميم' | 'محاسبة' | 'اتصالات' {
@@ -1611,7 +1716,7 @@ export async function createApp() {
         ok: false,
         setupRequired: true,
         configMissing: true,
-        error: 'لم يتم ضبط متغيرات البيئة VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY (أو SUPABASE_URL و SUPABASE_ANON_KEY) بعد.',
+        error: 'لم يتم ضبط رابط ومفتاح supabase.com (SUPABASE_URL و SUPABASE_ANON_KEY) بعد.',
       });
       return;
     }
@@ -1642,7 +1747,7 @@ export async function createApp() {
       res.status(503).json({
         setupRequired: true,
         configMissing: true,
-        error: 'إعدادات قاعدة البيانات غير مكتملة: يرجى إضافة VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY في إعدادات Vercel.',
+        error: 'إعدادات قاعدة البيانات غير مكتملة: يرجى ربط الموقع بحساب supabase.com وإضافة SUPABASE_URL و SUPABASE_ANON_KEY.',
       });
       return;
     }
@@ -2047,6 +2152,11 @@ export async function createApp() {
           return;
         }
         updates.major = cleanMajor;
+      } else if (typeof major === 'string' && req.user!.role === 'student') {
+        const cleanMajor = normalizeCategoryName(major);
+        if (cleanMajor) {
+          updates.major = cleanMajor;
+        }
       }
 
       let cleanAvatar: string | undefined;
@@ -2317,7 +2427,7 @@ export async function createApp() {
         });
 
       if (category) {
-        enriched = enriched.filter((w) => normalizeCategoryName(w.category) === category);
+        enriched = enriched.filter((w) => doesWorkMatchCategoryFilter(w, category));
       }
 
       if (search) {
@@ -2326,7 +2436,10 @@ export async function createApp() {
           (w) =>
             w.title.toLowerCase().includes(lower) ||
             w.description.toLowerCase().includes(lower) ||
-            w.student_name.toLowerCase().includes(lower)
+            w.student_name.toLowerCase().includes(lower) ||
+            w.category.toLowerCase().includes(lower) ||
+            (w.student_specialty || '').toLowerCase().includes(lower) ||
+            (w.student_major || '').toLowerCase().includes(lower)
         );
       }
 
@@ -3563,8 +3676,8 @@ export async function createApp() {
         };
       });
 
-      if (specialty && TALENT_SPECIALTIES.includes(specialty as TalentSpecialty)) {
-        allTalents = allTalents.filter((t) => t.specialty === specialty);
+      if (specialty) {
+        allTalents = allTalents.filter((t) => doesTalentMatchCategoryFilter(t, specialty));
       }
 
       if (search) {
@@ -5905,6 +6018,133 @@ export async function createApp() {
       res.json({ ok: true, paused: nextPaused, student_id: target.student_id });
     } catch {
       res.status(500).json({ error: 'تعذر تحديث حالة إيقاف الحساب.' });
+    }
+  });
+
+  // Owner Only: Export full SQL script (Schema + RLS + gti-files Storage + All live site data) for supabase.com SQL Editor
+  app.get('/api/admin/export-sql', requireAuth, requireOwner, async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const sqlStr = (val: unknown): string => {
+        if (val === null || val === undefined) return 'null';
+        const clean = String(val).replace(/\0/g, '');
+        return `'${clean.replace(/'/g, "''")}'`;
+      };
+      const sqlBool = (val: unknown): string => (val ? 'true' : 'false');
+      const sqlNum = (val: unknown): string => {
+        const n = Number(val);
+        return Number.isFinite(n) ? String(n) : '0';
+      };
+
+      const [usersRes, worksRes, ordersRes, allReviews, workCategoriesMap, avatarMap] = await Promise.all([
+        supabase.from('users').select('*').order('created_at', { ascending: true }),
+        supabase.from('works').select('*').order('created_at', { ascending: true }),
+        supabase.from('orders').select('*').order('created_at', { ascending: true }),
+        getAllReviews(),
+        getWorkCategoriesMap(),
+        getAvatarMap(),
+      ]);
+
+      const usersList = (usersRes.data ?? []).filter(
+        (u) => u.role !== 'student' || isRealStudentAccount(u)
+      );
+      const userIdSet = new Set(usersList.map((u) => String(u.id)));
+
+      const worksList = (worksRes.data ?? [])
+        .filter((w) => userIdSet.has(String(w.user_id)))
+        .map((w) => ({
+          ...w,
+          category: workCategoriesMap[w.id] || w.category,
+        }));
+      const workIdSet = new Set(worksList.map((w) => String(w.id)));
+
+      const ordersList = (ordersRes.data ?? [])
+        .filter((o) => workIdSet.has(String(o.work_id)))
+        .map((o) => normalizeOrderRow(o));
+      const orderIdSet = new Set(ordersList.map((o) => String(o.id)));
+
+      const reviewsList = allReviews.filter(
+        (r) =>
+          workIdSet.has(String(r.work_id)) &&
+          orderIdSet.has(String(r.order_id)) &&
+          userIdSet.has(String(r.student_id))
+      );
+
+      const generatedAt = new Date().toISOString();
+      const lines: string[] = [
+        '-- ============================================================================',
+        '-- GTI-Market Full Database Schema + Live Data Export for supabase.com',
+        `-- Supabase Project URL: ${SUPABASE_URL}`,
+        `-- Generated At: ${generatedAt}`,
+        `-- Counts => users: ${usersList.length}, works: ${worksList.length}, orders: ${ordersList.length}, reviews: ${reviewsList.length}`,
+        '-- انسخ هذا الملف كاملاً والصقه في SQL Editor داخل موقع supabase.com ثم اضغط Run',
+        '-- ============================================================================',
+        '',
+        getSetupSql().trim(),
+        '',
+        '-- ============================================================================',
+        '-- 2) بيانات المستخدمين (users: الطلاب والأساتذة والمالك)',
+        '-- ============================================================================',
+      ];
+
+      for (const u of usersList) {
+        const lastName = typeof u.last_name === 'string' ? u.last_name : '';
+        const avatarUrl = typeof u.avatar_url === 'string' && u.avatar_url ? u.avatar_url : (avatarMap[u.id] || '');
+        lines.push(
+          `insert into public.users (id, username, full_name, last_name, phone, major, avatar_url, password, role, is_banned, created_at) values (${sqlStr(u.id)}, ${sqlStr(u.username)}, ${sqlStr(u.full_name)}, ${sqlStr(lastName)}, ${sqlStr(u.phone || '')}, ${sqlStr(u.major || '')}, ${sqlStr(avatarUrl)}, ${sqlStr(u.password)}, ${sqlStr(u.role)}, ${sqlBool(u.is_banned)}, ${sqlStr(u.created_at || generatedAt)}) on conflict (id) do update set username = excluded.username, full_name = excluded.full_name, last_name = excluded.last_name, phone = excluded.phone, major = excluded.major, avatar_url = excluded.avatar_url, password = excluded.password, role = excluded.role, is_banned = excluded.is_banned;`
+        );
+      }
+
+      lines.push(
+        '',
+        '-- ============================================================================',
+        '-- 3) بيانات الأعمال والخدمات المنشورة (works)',
+        '-- ============================================================================',
+      );
+      for (const w of worksList) {
+        lines.push(
+          `insert into public.works (id, user_id, student_name, title, description, price, category, image_url, file_url, created_at) values (${sqlStr(w.id)}, ${sqlStr(w.user_id)}, ${sqlStr(w.student_name)}, ${sqlStr(w.title)}, ${sqlStr(w.description)}, ${sqlNum(w.price)}, ${sqlStr(w.category)}, ${sqlStr(w.image_url || '')}, ${sqlStr(w.file_url || '')}, ${sqlStr(w.created_at || generatedAt)}) on conflict (id) do update set user_id = excluded.user_id, student_name = excluded.student_name, title = excluded.title, description = excluded.description, price = excluded.price, category = excluded.category, image_url = excluded.image_url, file_url = excluded.file_url;`
+        );
+      }
+
+      lines.push(
+        '',
+        '-- ============================================================================',
+        '-- 4) بيانات الطلبات (orders)',
+        '-- ============================================================================',
+      );
+      for (const o of ordersList) {
+        lines.push(
+          `insert into public.orders (id, work_id, work_title, buyer_name, buyer_phone, buyer_address, message, status, created_at) values (${sqlStr(o.id)}, ${sqlStr(o.work_id)}, ${sqlStr(o.work_title)}, ${sqlStr(o.buyer_name)}, ${sqlStr(o.buyer_phone)}, ${sqlStr(o.buyer_address || '')}, ${sqlStr(o.message || '')}, ${sqlStr(o.status || 'جديد')}, ${sqlStr(o.created_at || generatedAt)}) on conflict (id) do update set work_id = excluded.work_id, work_title = excluded.work_title, buyer_name = excluded.buyer_name, buyer_phone = excluded.buyer_phone, buyer_address = excluded.buyer_address, message = excluded.message, status = excluded.status;`
+        );
+      }
+
+      lines.push(
+        '',
+        '-- ============================================================================',
+        '-- 5) بيانات التقييمات (reviews)',
+        '-- ============================================================================',
+      );
+      for (const r of reviewsList) {
+        lines.push(
+          `insert into public.reviews (id, work_id, order_id, student_id, reviewer_name, rating, comment, created_at) values (${sqlStr(r.id)}, ${sqlStr(r.work_id)}, ${sqlStr(r.order_id)}, ${sqlStr(r.student_id)}, ${sqlStr(r.reviewer_name)}, ${sqlNum(r.rating)}, ${sqlStr(r.comment || '')}, ${sqlStr(r.created_at || generatedAt)}) on conflict (id) do update set rating = excluded.rating, comment = excluded.comment;`
+        );
+      }
+
+      lines.push('');
+
+      res.json({
+        sql: lines.join('\n'),
+        supabaseUrl: SUPABASE_URL,
+        stats: {
+          usersCount: usersList.length,
+          worksCount: worksList.length,
+          ordersCount: ordersList.length,
+          reviewsCount: reviewsList.length,
+        },
+        generatedAt,
+      });
+    } catch {
+      res.status(500).json({ error: 'تعذر إنشاء ملف SQL لبيانات الموقع.' });
     }
   });
 

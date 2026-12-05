@@ -32,11 +32,139 @@ export const TEACHER_DEPARTMENTS: string[] = [
   'التسويق',
 ];
 
+export const STUDENT_REGISTRATION_MAJORS: string[] = [
+  ...CATEGORIES,
+  'التسويق',
+  'مستقل / تخصص عام',
+];
+
+export const CUSTOM_CATEGORY_SENTINEL = '__custom__';
+
 export const FEMALE_DIRECT_CONTACT_WARNING =
   'ممنوع التواصل المباشر مع البنات خارج الإدارة، أي مخالفة يتم حظر الحساب نهائياً';
 
 export function normalizeCategoryName(raw: string): string {
   return (raw || '').replace(/\s+/g, ' ').trim();
+}
+
+export function getSafeInternalRedirect(raw: string | null | undefined, fallback = ''): string {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  if (!val || !val.startsWith('/') || val.startsWith('//')) {
+    return fallback;
+  }
+  return val;
+}
+
+const SPECIALTY_RELATED_DEPARTMENTS: Record<TalentSpecialty, string[]> = {
+  مصمم: ['التصميم الجرافيكي والمونتاج', 'التصميم الهندسي - AutoCAD و 3D'],
+  مسوق: ['التسويق', 'السكرتارية وإدارة المكاتب', 'مهارات الحاسوب ICDL'],
+  مبرمج: [
+    'برمجة المواقع والتطبيقات',
+    'الذكاء الاصطناعي وتحليل البيانات',
+    'الشبكات وأمن المعلومات',
+    'الاتصالات والألياف البصرية',
+    'صيانة وبرمجة الهواتف الذكية',
+  ],
+  محاسب: ['المحاسبة والأنظمة المصرفية'],
+  مصور: ['التصميم الجرافيكي والمونتاج'],
+  'كاتب بحوث': ['مهارات الحاسوب ICDL', 'السكرتارية وإدارة المكاتب'],
+};
+
+const DEPARTMENT_RELATED_SPECIALTIES: Record<string, TalentSpecialty[]> = {
+  'برمجة المواقع والتطبيقات': ['مبرمج'],
+  'الذكاء الاصطناعي وتحليل البيانات': ['مبرمج'],
+  'الشبكات وأمن المعلومات': ['مبرمج'],
+  'الاتصالات والألياف البصرية': ['مبرمج'],
+  'صيانة وبرمجة الهواتف الذكية': ['مبرمج'],
+  'التصميم الجرافيكي والمونتاج': ['مصمم', 'مصور'],
+  'التصميم الهندسي - AutoCAD و 3D': ['مصمم'],
+  'المحاسبة والأنظمة المصرفية': ['محاسب'],
+  'السكرتارية وإدارة المكاتب': ['كاتب بحوث', 'مسوق'],
+  'مهارات الحاسوب ICDL': ['كاتب بحوث', 'مسوق'],
+  التسويق: ['مسوق'],
+};
+
+export function doesWorkMatchCategoryFilter(
+  work: { category: string; student_specialty?: string; student_major?: string },
+  requestedFilter: string
+): boolean {
+  const target = normalizeCategoryName(requestedFilter);
+  if (!target) return true;
+
+  const workCat = normalizeCategoryName(work.category);
+  if (workCat === target) return true;
+
+  const targetLower = target.toLowerCase();
+  const workCatLower = workCat.toLowerCase();
+
+  // If filtering by one of the 6 talent specialties (e.g. مصمم / مبرمج / مسوق...)
+  if (TALENT_SPECIALTIES.includes(target as TalentSpecialty)) {
+    const sp = target as TalentSpecialty;
+    if (normalizeCategoryName(work.student_specialty || '') === sp) {
+      return true;
+    }
+    const relatedDepts = SPECIALTY_RELATED_DEPARTMENTS[sp] || [];
+    if (relatedDepts.some((dept) => normalizeCategoryName(dept) === workCat)) {
+      return true;
+    }
+    if (workCatLower.includes(targetLower)) {
+      return true;
+    }
+    return false;
+  }
+
+  // If filtering by one of the institute departments / categories
+  const mappedSpecialties = DEPARTMENT_RELATED_SPECIALTIES[target];
+  if (mappedSpecialties) {
+    const studentMajor = normalizeCategoryName(work.student_major || '');
+    if (
+      studentMajor === target &&
+      mappedSpecialties.some((sp) => normalizeCategoryName(sp) === workCat)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // Custom / freeform category matching
+  return workCatLower === targetLower || workCatLower.includes(targetLower);
+}
+
+export function doesTalentMatchCategoryFilter(
+  talent: {
+    specialty: string;
+    major: string;
+    preview_works?: Array<{ category: string }>;
+  },
+  requestedFilter: string
+): boolean {
+  const target = normalizeCategoryName(requestedFilter);
+  if (!target) return true;
+
+  const sp = normalizeCategoryName(talent.specialty);
+  const major = normalizeCategoryName(talent.major);
+  if (sp === target || major === target) return true;
+
+  if (TALENT_SPECIALTIES.includes(target as TalentSpecialty)) {
+    const relatedDepts = SPECIALTY_RELATED_DEPARTMENTS[target as TalentSpecialty] || [];
+    if (relatedDepts.some((d) => normalizeCategoryName(d) === major)) return true;
+  }
+
+  if (
+    (talent.preview_works || []).some((pw) =>
+      doesWorkMatchCategoryFilter(
+        { category: pw.category, student_specialty: talent.specialty, student_major: talent.major },
+        target
+      )
+    )
+  ) {
+    return true;
+  }
+
+  return (
+    sp.toLowerCase().includes(target.toLowerCase()) ||
+    major.toLowerCase().includes(target.toLowerCase())
+  );
 }
 
 export const ADMIN_WHATSAPP_NUMBER = '774907728';
@@ -89,6 +217,7 @@ export const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   'المحاسبة والأنظمة المصرفية': '/src/assets/images/work_accounting_ledger_1796167262137.jpg',
   'السكرتارية وإدارة المكاتب': '/src/assets/images/work_office_admin_1796174447198.jpg',
   'مهارات الحاسوب ICDL': '/src/assets/images/work_icdl_course_1796174447890.jpg',
+  'التسويق': '/src/assets/images/service_social_post_design_1796178022058.jpg',
   'مصمم': '/src/assets/images/work_graphic_design_1796167263250.jpg',
   'مسوق': '/src/assets/images/service_social_post_design_1796178022058.jpg',
   'مبرمج': '/src/assets/images/work_programming_app_1796167262126.jpg',
@@ -116,11 +245,14 @@ export function inferSpecialtyFromMajor(major: string): TalentSpecialty {
   if (m.includes('بحوث') || m.includes('بحث')) {
     return 'كاتب بحوث';
   }
-  if (m.includes('سكرتارية') || m.includes('حاسوب') || m.includes('icdl')) {
+  if (m.includes('تسويق') || m.includes('مسوق')) {
     return 'مسوق';
   }
-  if (m.includes('مونتاج') || m.includes('تصوير')) {
+  if (m.includes('تصوير') || m.includes('مصور')) {
     return 'مصور';
+  }
+  if (m.includes('سكرتارية') || m.includes('حاسوب') || m.includes('icdl')) {
+    return 'مسوق';
   }
   return 'مصمم';
 }

@@ -17,6 +17,7 @@ export function ServicesPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<WorkSortOption>('newest');
   const [works, setWorks] = useState<Work[]>([]);
+  const [extraCategories, setExtraCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -41,7 +42,18 @@ export function ServicesPage() {
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
       if (sortBy) params.set('sort', sortBy);
       const data = await apiFetch<{ works: Work[] }>(`/api/works?${params.toString()}`);
-      setWorks(data.works || []);
+      const nextWorks = data.works || [];
+      setWorks(nextWorks);
+      if (nextWorks.length > 0) {
+        setExtraCategories((prev) =>
+          Array.from(
+            new Set([
+              ...prev,
+              ...nextWorks.map((w) => normalizeCategoryName(w.category)).filter(Boolean),
+            ])
+          )
+        );
+      }
     } catch (err) {
       if (err instanceof ApiError && !err.setupRequired) {
         setError(err.message);
@@ -69,6 +81,25 @@ export function ServicesPage() {
     }
   };
 
+  const allFilterCategories = Array.from(
+    new Set([
+      ...ALL_WORK_CATEGORIES,
+      ...extraCategories,
+      ...(selectedCategory ? [selectedCategory] : []),
+    ])
+  );
+
+  const publishTarget = (() => {
+    if (user?.role === 'student') {
+      return selectedCategory
+        ? `/add-work?category=${encodeURIComponent(selectedCategory)}`
+        : '/add-work';
+    }
+    const authParams = new URLSearchParams({ redirect: '/add-work' });
+    if (selectedCategory) authParams.set('category', selectedCategory);
+    return `/register-student?${authParams.toString()}`;
+  })();
+
   return (
     <div className="bg-white min-h-[75vh]">
       <section className="bg-gradient-to-b from-[#EFF6FF] to-white border-b border-slate-200/80 py-8">
@@ -84,11 +115,11 @@ export function ServicesPage() {
               </p>
             </div>
             <Link
-              to={user?.role === 'student' ? '/add-work' : '/register-student'}
+              to={publishTarget}
               className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-xs sm:text-sm font-extrabold shadow-sm whitespace-nowrap shrink-0 self-start md:self-center"
             >
               <Plus className="w-4 h-4" />
-              <span>أضف خدمتك للبيع</span>
+              <span>{user?.role === 'student' ? 'أضف خدمتك للبيع' : 'سجّل وانشر خدمتك'}</span>
             </Link>
           </div>
 
@@ -142,7 +173,7 @@ export function ServicesPage() {
           >
             كل الخدمات
           </button>
-          {ALL_WORK_CATEGORIES.map((cat) => (
+          {allFilterCategories.map((cat) => (
             <button
               key={cat}
               type="button"
@@ -171,10 +202,41 @@ export function ServicesPage() {
             ))}
           </div>
         ) : works.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 py-16 px-6 text-center space-y-3">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 py-16 px-6 text-center space-y-4">
             <Sparkles className="w-8 h-8 mx-auto text-[#7C3AED]" />
-            <h2 className="text-lg font-extrabold text-[#0F172A]">لا توجد خدمات مطابقة للبحث</h2>
-            <p className="text-sm text-slate-600">جرب اختيار قسم آخر أو مسح كلمة البحث.</p>
+            <h2 className="text-lg font-extrabold text-[#0F172A]">
+              {selectedCategory
+                ? `لا توجد أعمال في فئة «${selectedCategory}» بعد`
+                : 'لا توجد خدمات مطابقة للبحث'}
+            </h2>
+            <p className="text-sm text-slate-600 max-w-md mx-auto">
+              كن أول من ينشر خدمة أو عملاً في هذه الفئة ليشاهده العملاء والشركات فوراً.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <Link
+                to={publishTarget}
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-xs sm:text-sm font-extrabold shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>
+                  {user?.role === 'student'
+                    ? 'أضف أول عمل في هذه الفئة'
+                    : 'سجل كطالب وانشر عملك الآن'}
+                </span>
+              </Link>
+              {(selectedCategory || searchQuery) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    handleSelectCategory('');
+                  }}
+                  className="px-5 py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-bold text-[#0F172A] cursor-pointer"
+                >
+                  عرض جميع الخدمات
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">

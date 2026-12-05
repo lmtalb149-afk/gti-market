@@ -42,6 +42,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   ADMIN_WHATSAPP_NUMBER,
   ALL_WORK_CATEGORIES,
+  CUSTOM_CATEGORY_SENTINEL,
   formatCommissionNoticeText,
   formatDateArabic,
   formatDateTimeArabic,
@@ -49,6 +50,7 @@ import {
   formatPriceYER,
   formatWhatsAppUrl,
   getWalletLabel,
+  normalizeCategoryName,
   ORDER_STATUSES,
   TALENT_SPECIALTIES,
   WALLET_OPTIONS,
@@ -116,6 +118,7 @@ export function MyAccountPage() {
   const [editingWork, setEditingWork] = useState<Work | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState('');
+  const [editCustomCategory, setEditCustomCategory] = useState('');
   const [editPrice, setEditPrice] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
@@ -372,6 +375,7 @@ export function MyAccountPage() {
     setEditingWork(w);
     setEditTitle(w.title);
     setEditCategory(w.category || '');
+    setEditCustomCategory('');
     setEditPrice(String(w.price));
     setEditDesc(w.description);
     setEditImageUrl(w.image_url || '');
@@ -381,6 +385,14 @@ export function MyAccountPage() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingWork) return;
+    const finalCategory =
+      editCategory === CUSTOM_CATEGORY_SENTINEL
+        ? normalizeCategoryName(editCustomCategory)
+        : normalizeCategoryName(editCategory);
+    if (!finalCategory) {
+      setError('يرجى اختيار القسم أو كتابة اسم الفئة.');
+      return;
+    }
     setSavingEdit(true);
     setError('');
     try {
@@ -388,7 +400,7 @@ export function MyAccountPage() {
         method: 'PATCH',
         body: JSON.stringify({
           title: editTitle,
-          category: editCategory,
+          category: finalCategory,
           price: Number(editPrice),
           description: editDesc,
           image_url: editImageUrl,
@@ -1721,19 +1733,39 @@ export function MyAccountPage() {
               </button>
             </div>
             <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-bold text-[#0F172A] mb-1">القسم / التخصص</label>
+              <div className="space-y-2">
+                <label className="block text-sm font-bold text-[#0F172A] mb-1">القسم / الفئة</label>
                 <select
                   value={editCategory}
                   onChange={(e) => setEditCategory(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium focus:outline-none focus:border-[#7C3AED]"
                 >
-                  {Array.from(new Set([editCategory, ...ALL_WORK_CATEGORIES].filter(Boolean))).map((cat) => (
+                  {Array.from(
+                    new Set(
+                      [
+                        editingWork.category,
+                        ...ALL_WORK_CATEGORIES,
+                      ]
+                        .map(normalizeCategoryName)
+                        .filter(Boolean)
+                    )
+                  ).map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>
                   ))}
+                  <option value={CUSTOM_CATEGORY_SENTINEL}>فئة أخرى (اكتب الفئة)</option>
                 </select>
+                {editCategory === CUSTOM_CATEGORY_SENTINEL && (
+                  <input
+                    type="text"
+                    required
+                    value={editCustomCategory}
+                    onChange={(e) => setEditCustomCategory(e.target.value)}
+                    placeholder="اكتب اسم الفئة المخصصة..."
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#7C3AED]"
+                  />
+                )}
               </div>
 
               <div>

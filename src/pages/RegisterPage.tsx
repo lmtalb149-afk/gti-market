@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Crown, BookOpen, PenLine, UserPlus, ShieldCheck } from 'lucide-react';
 import type { AvatarStyle, Gender, TalentSpecialty, UserRole } from '../types';
-import { CATEGORIES, TALENT_SPECIALTIES } from '../lib/constants';
+import {
+  CUSTOM_CATEGORY_SENTINEL,
+  getSafeInternalRedirect,
+  inferSpecialtyFromMajor,
+  normalizeCategoryName,
+  STUDENT_REGISTRATION_MAJORS,
+  TALENT_SPECIALTIES,
+} from '../lib/constants';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 
@@ -62,15 +69,35 @@ const ROLE_CONFIG: Record<
 export function RegisterPage({ role }: RegisterPageProps) {
   const { register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const config = ROLE_CONFIG[role];
   const RoleIcon = config.Icon;
 
+  const redirectParam = getSafeInternalRedirect(searchParams.get('redirect'));
+  const categoryParam = normalizeCategoryName(searchParams.get('category') || '');
+  const initialMajorFromParam = categoryParam
+    ? STUDENT_REGISTRATION_MAJORS.includes(categoryParam)
+      ? categoryParam
+      : CUSTOM_CATEGORY_SENTINEL
+    : '';
+  const initialCustomMajor =
+    categoryParam && !STUDENT_REGISTRATION_MAJORS.includes(categoryParam) ? categoryParam : '';
+  const initialSpecialtyFromParam: TalentSpecialty = TALENT_SPECIALTIES.includes(
+    categoryParam as TalentSpecialty
+  )
+    ? (categoryParam as TalentSpecialty)
+    : categoryParam
+    ? inferSpecialtyFromMajor(categoryParam)
+    : 'مصمم';
+
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [major, setMajor] = useState('');
+  const [major, setMajor] = useState(initialMajorFromParam);
+  const [customMajor, setCustomMajor] = useState(initialCustomMajor);
   const [gender, setGender] = useState<Gender>('male');
   const [aliasName, setAliasName] = useState('');
-  const [specialty, setSpecialty] = useState<TalentSpecialty>('مصمم');
+  const [specialty, setSpecialty] = useState<TalentSpecialty>(initialSpecialtyFromParam);
+  const [specialtyTouched, setSpecialtyTouched] = useState(Boolean(categoryParam));
   const [skills, setSkills] = useState('');
   const [avatarStyle, setAvatarStyle] = useState<AvatarStyle>('hijab');
   const [phone, setPhone] = useState('');
@@ -80,12 +107,22 @@ export function RegisterPage({ role }: RegisterPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const effectiveMajor =
+    major === CUSTOM_CATEGORY_SENTINEL ? normalizeCategoryName(customMajor) : normalizeCategoryName(major);
+
+  const loginSearch = new URLSearchParams();
+  if (redirectParam) loginSearch.set('redirect', redirectParam);
+  if (categoryParam) loginSearch.set('category', categoryParam);
+  const loginLinkTo = loginSearch.toString()
+    ? `${config.loginPath}?${loginSearch.toString()}`
+    : config.loginPath;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    if (role === 'student' && !major) {
-      setError('يرجى اختيار قسمك التخصصي أولاً لإتمام التسجيل.');
+    if (role === 'student' && !effectiveMajor) {
+      setError('يرجى اختيار قسمك أو كتابة تخصصك لإتمام التسجيل.');
       return;
     }
 
@@ -104,7 +141,7 @@ export function RegisterPage({ role }: RegisterPageProps) {
       await register({
         first_name: firstName,
         last_name: lastName,
-        major: role === 'student' ? major : undefined,
+        major: role === 'student' ? effectiveMajor : undefined,
         password,
         confirmPassword,
         role,
@@ -128,6 +165,12 @@ export function RegisterPage({ role }: RegisterPageProps) {
 
       if (role === 'teacher' || role === 'owner') {
         navigate('/admin');
+      } else if (redirectParam) {
+        const nextUrl =
+          categoryParam && !redirectParam.includes('category=')
+            ? `${redirectParam}${redirectParam.includes('?') ? '&' : '?'}category=${encodeURIComponent(categoryParam)}`
+            : redirectParam;
+        navigate(nextUrl);
       } else {
         navigate('/my-account');
       }
@@ -273,20 +316,27 @@ export function RegisterPage({ role }: RegisterPageProps) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-bold text-[#0F172A] mb-1.5">
-                    القسم بالمعهد <span className="text-red-500">*</span>
+                    القسم بالمعهد / المجال <span className="text-red-500">*</span>
                   </label>
                   <select
                     required
                     value={major}
-                    onChange={(e) => setMajor(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setMajor(val);
+                      if (val && val !== CUSTOM_CATEGORY_SENTINEL && !specialtyTouched) {
+                        setSpecialty(inferSpecialtyFromMajor(val));
+                      }
+                    }}
                     className={`w-full px-4 py-2.5 rounded-2xl border border-slate-300 bg-white text-sm font-medium focus:outline-none focus:ring-2 ${config.focusClass}`}
                   >
-                    <option value="">— اختر قسمك —</option>
-                    {CATEGORIES.map((cat) => (
+                    <option value="">— اختر قسمك أو مجالك —</option>
+                    {STUDENT_REGISTRATION_MAJORS.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>
                     ))}
+                    <option value={CUSTOM_CATEGORY_SENTINEL}>تخصص آخر (اكتب تخصصك)</option>
                   </select>
                 </div>
 
@@ -297,7 +347,10 @@ export function RegisterPage({ role }: RegisterPageProps) {
                   <select
                     required
                     value={specialty}
-                    onChange={(e) => setSpecialty(e.target.value as TalentSpecialty)}
+                    onChange={(e) => {
+                      setSpecialty(e.target.value as TalentSpecialty);
+                      setSpecialtyTouched(true);
+                    }}
                     className={`w-full px-4 py-2.5 rounded-2xl border border-slate-300 bg-white text-sm font-medium focus:outline-none focus:ring-2 ${config.focusClass}`}
                   >
                     {TALENT_SPECIALTIES.map((sp) => (
@@ -308,6 +361,28 @@ export function RegisterPage({ role }: RegisterPageProps) {
                   </select>
                 </div>
               </div>
+
+              {major === CUSTOM_CATEGORY_SENTINEL && (
+                <div>
+                  <label className="block text-sm font-bold text-[#0F172A] mb-1.5">
+                    اكتب اسم قسمك أو مجالك التخصصي <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customMajor}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setCustomMajor(next);
+                      if (next.trim() && !specialtyTouched) {
+                        setSpecialty(inferSpecialtyFromMajor(next));
+                      }
+                    }}
+                    placeholder="مثال: التصوير والمونتاج، الترجمة، إدارة المتاجر..."
+                    className={`w-full px-4 py-2.5 rounded-2xl border border-slate-300 text-sm focus:outline-none focus:ring-2 ${config.focusClass}`}
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-bold text-[#0F172A] mb-1.5">
@@ -411,7 +486,7 @@ export function RegisterPage({ role }: RegisterPageProps) {
 
         <div className="pt-4 border-t border-slate-100 text-center text-sm text-slate-600">
           لديك حساب بالفعل؟{' '}
-          <Link to={config.loginPath} className={`font-extrabold hover:underline ${config.linkColorClass}`}>
+          <Link to={loginLinkTo} className={`font-extrabold hover:underline ${config.linkColorClass}`}>
             تسجيل الدخول من هنا
           </Link>
         </div>

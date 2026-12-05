@@ -35,19 +35,21 @@ export function SetupBannerModal() {
             <div>
               <h2 className="font-bold text-base text-[#0F172A]">
                 {isMissingEnvConfig
-                  ? 'تنبيه إعداد متغيرات البيئة في Vercel'
+                  ? 'تنبيه إعداد ربط supabase.com'
                   : 'خطوة مطلوبة: إنشاء جداول Supabase ومساحة التخزين gti-files'}
               </h2>
               <p className="text-sm text-slate-700 mt-1">
                 {isMissingEnvConfig ? (
                   <>
-                    {setupError} أضف <span className="font-semibold" dir="ltr">VITE_SUPABASE_URL</span> و{' '}
-                    <span className="font-semibold" dir="ltr">VITE_SUPABASE_ANON_KEY</span> في{' '}
-                    <span className="font-semibold">Vercel Project Settings → Environment Variables</span> ثم أعد النشر.
+                    {setupError} أضف <span className="font-semibold" dir="ltr">SUPABASE_URL</span> و{' '}
+                    <span className="font-semibold" dir="ltr">SUPABASE_ANON_KEY</span> (أو{' '}
+                    <span className="font-semibold" dir="ltr">VITE_SUPABASE_URL</span> و{' '}
+                    <span className="font-semibold" dir="ltr">VITE_SUPABASE_ANON_KEY</span>) الخاصة بمشروعك في{' '}
+                    <span className="font-semibold" dir="ltr">supabase.com</span>.
                   </>
                 ) : (
                   <>
-                    تم الاتصال بمشروع Supabase بنجاح، ولكن جداول <span className="font-semibold">users, works, orders</span> غير منشأة بعد. انسخ كود SQL أدناه وشغّله مرة واحدة في <span className="font-semibold">SQL Editor</span> داخل لوحة تحكم Supabase.
+                    تم الاتصال بمشروع <span className="font-semibold" dir="ltr">supabase.com</span> بنجاح، ولكن جداول <span className="font-semibold">users, works, orders</span> غير منشأة بعد. انسخ كود SQL أدناه وشغّله مرة واحدة في <span className="font-semibold">SQL Editor</span> داخل لوحة تحكم Supabase.
                   </>
                 )}
               </p>

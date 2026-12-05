@@ -1,17 +1,25 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { Upload, FileArchive, Image as ImageIcon, CheckCircle2, Sparkles } from 'lucide-react';
 import type { Work } from '../types';
 import { apiFetch, uploadFileToStorage, ApiError } from '../lib/api';
-import { ALL_WORK_CATEGORIES, CATEGORIES, normalizeCategoryName } from '../lib/constants';
+import {
+  ALL_WORK_CATEGORIES,
+  CATEGORIES,
+  CUSTOM_CATEGORY_SENTINEL,
+  normalizeCategoryName,
+} from '../lib/constants';
 import { useAuth } from '../context/AuthContext';
 
 export function AddWorkPage() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialCategoryParam = normalizeCategoryName(searchParams.get('category') || '');
 
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState(initialCategoryParam);
+  const [customCategory, setCustomCategory] = useState('');
   const [price, setPrice] = useState('');
   const [description, setDescription] = useState('');
 
@@ -35,24 +43,30 @@ export function AddWorkPage() {
   }
 
   if (!user || user.role !== 'student') {
+    const authParams = new URLSearchParams({ redirect: '/add-work' });
+    if (initialCategoryParam) {
+      authParams.set('category', initialCategoryParam);
+    }
+    const authSuffix = `?${authParams.toString()}`;
+
     return (
       <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-4">
-        <h1 className="text-2xl font-extrabold text-[#0F172A]">صفحة إضافة العمل مخصصة لحساب الطالب فقط</h1>
-        <p className="text-sm text-slate-600">
-          سجل دخولك بحسابك كطالب لتتمكن من نشر أعمالك من قسمك وعرضها للجميع في الصفحة الرئيسية.
+        <h1 className="text-2xl font-extrabold text-[#0F172A]">سجّل أو ادخل كطالب لنشر عملك</h1>
+        <p className="text-sm text-slate-600 leading-relaxed">
+          أنشئ حسابك الجديد أو سجل دخولك في ثوانٍ، وسيتم توجيهك مباشرةً إلى هذه الصفحة لنشر عملك وعرضه في سوق الخدمات.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <Link
-            to="/login-student"
-            className="px-6 py-3 rounded-full bg-gradient-to-l from-sky-400 via-blue-500 to-blue-600 text-white text-sm font-bold shadow-md"
+            to={`/register-student${authSuffix}`}
+            className="px-6 py-3 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-sm font-extrabold shadow-md"
           >
-            دخول الطالب
+            سجل كطالب جديد وانشر عملك
           </Link>
           <Link
-            to="/register-student"
-            className="px-6 py-3 rounded-full border border-slate-300 text-[#0F172A] text-sm font-bold"
+            to={`/login-student${authSuffix}`}
+            className="px-6 py-3 rounded-full border border-slate-300 bg-white text-[#0F172A] text-sm font-bold hover:bg-slate-50"
           >
-            تسجيل طالب جديد
+            دخول الطالب
           </Link>
         </div>
       </div>
@@ -60,9 +74,20 @@ export function AddWorkPage() {
   }
 
   const studentMajor = normalizeCategoryName(user.major || user.specialty || CATEGORIES[0]);
-  const selectedCategory = normalizeCategoryName(category) || studentMajor;
+  const selectedCategorySelect =
+    category === CUSTOM_CATEGORY_SENTINEL
+      ? CUSTOM_CATEGORY_SENTINEL
+      : normalizeCategoryName(category) || studentMajor;
+  const effectiveCategory =
+    selectedCategorySelect === CUSTOM_CATEGORY_SENTINEL
+      ? normalizeCategoryName(customCategory)
+      : selectedCategorySelect;
   const categoryOptions = Array.from(
-    new Set([studentMajor, ...ALL_WORK_CATEGORIES].map(normalizeCategoryName).filter(Boolean))
+    new Set(
+      [initialCategoryParam, studentMajor, ...ALL_WORK_CATEGORIES]
+        .map(normalizeCategoryName)
+        .filter(Boolean)
+    )
   );
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -100,6 +125,10 @@ export function AddWorkPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!effectiveCategory) {
+      setError('يرجى اختيار القسم أو كتابة اسم الفئة قبل نشر العمل.');
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -107,7 +136,7 @@ export function AddWorkPage() {
         method: 'POST',
         body: JSON.stringify({
           title,
-          category: selectedCategory,
+          category: effectiveCategory,
           price: Number(price),
           description,
           image_url: imageUrl,
@@ -164,22 +193,42 @@ export function AddWorkPage() {
 
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Unified Category Selector */}
-          <div>
-            <label className="block text-sm font-bold text-[#0F172A] mb-1.5">
-              القسم / التخصص <span className="text-[#7C3AED]">({selectedCategory})</span>
-            </label>
-            <select
-              required
-              value={selectedCategory}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-white text-sm font-bold text-[#0F172A] focus:outline-none focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/15"
-            >
-              {categoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-sm font-bold text-[#0F172A] mb-1.5">
+                القسم / الفئة{' '}
+                <span className="text-[#7C3AED]">({effectiveCategory || 'فئة مخصصة'})</span>
+              </label>
+              <select
+                required
+                value={selectedCategorySelect}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-white text-sm font-bold text-[#0F172A] focus:outline-none focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/15"
+              >
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value={CUSTOM_CATEGORY_SENTINEL}>فئة أخرى (اكتب الفئة)</option>
+              </select>
+            </div>
+
+            {selectedCategorySelect === CUSTOM_CATEGORY_SENTINEL && (
+              <div>
+                <label className="block text-xs font-bold text-[#0F172A] mb-1">
+                  اسم الفئة المخصصة <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={customCategory}
+                  onChange={(e) => setCustomCategory(e.target.value)}
+                  placeholder="مثال: ترجمة، إدخال بيانات، تصميم سيرة ذاتية..."
+                  className="w-full px-4 py-2.5 rounded-2xl border border-slate-300 text-sm focus:outline-none focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/15"
+                />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

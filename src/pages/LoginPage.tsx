@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { LogIn, ArrowRight } from 'lucide-react';
 import type { UserRole } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { getSafeInternalRedirect, normalizeCategoryName } from '../lib/constants';
 
 interface LoginPageProps {
   role: UserRole;
@@ -69,7 +70,19 @@ const ROLE_THEME: Record<
 export function LoginPage({ role }: LoginPageProps) {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const theme = ROLE_THEME[role];
+
+  const redirectParam = getSafeInternalRedirect(searchParams.get('redirect'));
+  const categoryParam = normalizeCategoryName(searchParams.get('category') || '');
+  const registerSearch = new URLSearchParams();
+  if (redirectParam) registerSearch.set('redirect', redirectParam);
+  if (categoryParam) registerSearch.set('category', categoryParam);
+  const registerLinkTo = theme.registerPath
+    ? registerSearch.toString()
+      ? `${theme.registerPath}?${registerSearch.toString()}`
+      : theme.registerPath
+    : '';
 
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -84,6 +97,12 @@ export function LoginPage({ role }: LoginPageProps) {
       const loggedUser = await login(name, password, role);
       if (loggedUser.role === 'owner' || loggedUser.role === 'teacher') {
         navigate('/admin');
+      } else if (redirectParam) {
+        const nextUrl =
+          categoryParam && !redirectParam.includes('category=')
+            ? `${redirectParam}${redirectParam.includes('?') ? '&' : '?'}category=${encodeURIComponent(categoryParam)}`
+            : redirectParam;
+        navigate(nextUrl);
       } else {
         navigate('/my-account');
       }
@@ -159,10 +178,10 @@ export function LoginPage({ role }: LoginPageProps) {
         </form>
 
         <div className="pt-4 border-t border-slate-100 flex flex-col gap-2.5 text-center text-sm text-slate-600">
-          {theme.registerPath && theme.registerLabel && (
+          {registerLinkTo && theme.registerLabel && (
             <div>
               ما عندك حساب؟{' '}
-              <Link to={theme.registerPath} className={`font-extrabold hover:underline ${theme.linkColorClass}`}>
+              <Link to={registerLinkTo} className={`font-extrabold hover:underline ${theme.linkColorClass}`}>
                 {theme.registerLabel}
               </Link>
             </div>

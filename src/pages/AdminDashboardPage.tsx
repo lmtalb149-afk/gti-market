@@ -31,6 +31,8 @@ import {
   X,
   AlertTriangle,
   Clock,
+  Copy,
+  Database,
 } from 'lucide-react';
 import type {
   CommissionRecord,
@@ -173,6 +175,18 @@ export function AdminDashboardPage() {
   const [newTeacherPhone, setNewTeacherPhone] = useState('');
   const [newTeacherPassword, setNewTeacherPassword] = useState('');
   const [addingTeacher, setAddingTeacher] = useState(false);
+
+  // Owner Supabase SQL full export states
+  const [sqlExportLoading, setSqlExportLoading] = useState(false);
+  const [exportedSql, setExportedSql] = useState('');
+  const [sqlExportUrl, setSqlExportUrl] = useState('');
+  const [sqlExportStats, setSqlExportStats] = useState<{
+    usersCount: number;
+    worksCount: number;
+    ordersCount: number;
+    reviewsCount: number;
+  } | null>(null);
+  const [sqlCopied, setSqlCopied] = useState(false);
 
   const isAuthorized = user && (user.role === 'owner' || user.role === 'teacher');
 
@@ -662,6 +676,46 @@ export function AdminDashboardPage() {
     } finally {
       setSavingProfile(false);
     }
+  };
+
+  const handleExportSql = async () => {
+    setError('');
+    setSqlExportLoading(true);
+    try {
+      const res = await apiFetch<{
+        sql: string;
+        supabaseUrl: string;
+        stats: { usersCount: number; worksCount: number; ordersCount: number; reviewsCount: number };
+      }>('/api/admin/export-sql');
+      setExportedSql(res.sql || '');
+      setSqlExportUrl(res.supabaseUrl || '');
+      setSqlExportStats(res.stats || null);
+      setSuccessMsg('تم تجهيز كود SQL الكامل لبيانات الموقع جاهزاً للنسخ إلى supabase.com.');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'تعذر جلب بيانات SQL.');
+    } finally {
+      setSqlExportLoading(false);
+    }
+  };
+
+  const handleCopyExportSql = async () => {
+    if (!exportedSql) return;
+    await navigator.clipboard.writeText(exportedSql);
+    setSqlCopied(true);
+    setTimeout(() => setSqlCopied(false), 2500);
+  };
+
+  const handleDownloadExportSql = () => {
+    if (!exportedSql) return;
+    const blob = new Blob([exportedSql], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'gti-market-supabase-full.sql';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const handleTeacherFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2016,6 +2070,17 @@ export function AdminDashboardPage() {
             <button
               type="button"
               onClick={() => {
+                setOwnerTab('settings');
+                handleExportSql();
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <Database className="w-4 h-4 shrink-0" />
+              تصدير بيانات الموقع (SQL) لـ Supabase
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setOwnerTab('teachers');
                 setShowAddTeacherForm(true);
               }}
@@ -2493,57 +2558,147 @@ export function AdminDashboardPage() {
           </div>
         )}
 
-        {/* Tab 6: الإعدادات */}
+        {/* Tab 6: الإعدادات وتصدير SQL لـ supabase.com */}
         {ownerTab === 'settings' && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-2xl space-y-6">
-            <div>
-              <h2 className="text-lg font-extrabold text-[#0F172A]">إعدادات حساب المالك</h2>
-              <p className="text-xs text-slate-500 mt-1">تحديث البيانات الشخصية المرتبطة بحساب المالك في قاعدة البيانات</p>
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 max-w-2xl space-y-6">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0F172A]">إعدادات حساب المالك</h2>
+                <p className="text-xs text-slate-500 mt-1">تحديث البيانات الشخصية المرتبطة بحساب المالك في قاعدة البيانات</p>
+              </div>
+
+              <form onSubmit={handleSaveProfile} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-bold text-[#0F172A] mb-1.5">الاسم الكامل</label>
+                  <input
+                    type="text"
+                    required
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold text-[#0F172A] mb-1.5">رقم الهاتف للتواصل</label>
+                  <input
+                    type="tel"
+                    value={profilePhone}
+                    onChange={(e) => setProfilePhone(e.target.value)}
+                    placeholder="77XXXXXXX"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs text-slate-600">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                    <span className="text-slate-400 block">اسم المستخدم</span>
+                    <span className="font-bold text-[#0F172A]" dir="ltr">{user.username}</span>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
+                    <span className="text-slate-400 block">الأقسام المعتمدة بالنظام</span>
+                    <span className="font-bold text-[#0F172A]">{CATEGORIES.length} أقسام تخصصية</span>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-l from-amber-400 via-yellow-500 to-orange-500 text-white text-sm font-extrabold shadow-md cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingProfile ? 'جاري الحفظ...' : 'حفظ الإعدادات'}
+                </button>
+              </form>
             </div>
 
-            <form onSubmit={handleSaveProfile} className="space-y-4">
-              <div>
-                <label className="block text-sm font-bold text-[#0F172A] mb-1.5">الاسم الكامل</label>
-                <input
-                  type="text"
-                  required
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-bold text-[#0F172A] mb-1.5">رقم الهاتف للتواصل</label>
-                <input
-                  type="tel"
-                  value={profilePhone}
-                  onChange={(e) => setProfilePhone(e.target.value)}
-                  placeholder="77XXXXXXX"
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm tabular-nums focus:outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs text-slate-600">
-                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
-                  <span className="text-slate-400 block">اسم المستخدم</span>
-                  <span className="font-bold text-[#0F172A]" dir="ltr">{user.username}</span>
+            {/* Supabase Full SQL Export Box */}
+            <div className="bg-white rounded-2xl border-2 border-emerald-200 p-6 sm:p-8 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-2 text-xs font-extrabold text-emerald-700">
+                    <Database className="w-4 h-4" />
+                    <span>مرتبط مباشرة مع supabase.com</span>
+                  </div>
+                  <h2 className="text-lg font-extrabold text-[#0F172A]">
+                    نسخ بيانات الموقع الكاملة إلى جدول SQL في Supabase
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    يعطيك هذا القسم كود SQL الكامل (هيكل الجداول + صلاحيات RLS + مساحة التخزين gti-files + جميع بيانات المستخدمين والأعمال والطلبات والتقييمات الحالية) لتلصقه مباشرة في <span className="font-bold">SQL Editor</span> بموقع <span className="font-bold" dir="ltr">supabase.com</span>.
+                  </p>
                 </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">
-                  <span className="text-slate-400 block">الأقسام المعتمدة بالنظام</span>
-                  <span className="font-bold text-[#0F172A]">{CATEGORIES.length} أقسام تخصصية</span>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleExportSql}
+                    disabled={sqlExportLoading}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
+                  >
+                    <Database className="w-4 h-4" />
+                    {sqlExportLoading ? 'جاري التجهيز...' : exportedSql ? 'تحديث بيانات SQL' : 'جلب بيانات الموقع (SQL)'}
+                  </button>
+
+                  {exportedSql && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleCopyExportSql}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0F172A] hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+                      >
+                        {sqlCopied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                        {sqlCopied ? 'تم نسخ كود SQL!' : 'نسخ كود SQL الكامل'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadExportSql}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-xs sm:text-sm font-bold cursor-pointer"
+                      >
+                        <Download className="w-4 h-4" />
+                        تحميل ملف .sql
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingProfile}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-l from-amber-400 via-yellow-500 to-orange-500 text-white text-sm font-extrabold shadow-md cursor-pointer disabled:opacity-60"
-              >
-                <Save className="w-4 h-4" />
-                {savingProfile ? 'جاري الحفظ...' : 'حفظ الإعدادات'}
-              </button>
-            </form>
+              {sqlExportStats && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
+                    <div className="text-lg font-extrabold text-[#0F172A] tabular-nums">{sqlExportStats.usersCount}</div>
+                    <div className="text-xs text-slate-500 font-bold">مستخدمون</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
+                    <div className="text-lg font-extrabold text-[#0F172A] tabular-nums">{sqlExportStats.worksCount}</div>
+                    <div className="text-xs text-slate-500 font-bold">أعمال</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
+                    <div className="text-lg font-extrabold text-[#0F172A] tabular-nums">{sqlExportStats.ordersCount}</div>
+                    <div className="text-xs text-slate-500 font-bold">طلبات</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
+                    <div className="text-lg font-extrabold text-[#0F172A] tabular-nums">{sqlExportStats.reviewsCount}</div>
+                    <div className="text-xs text-slate-500 font-bold">تقييمات</div>
+                  </div>
+                </div>
+              )}
+
+              {sqlExportUrl && (
+                <div className="text-xs text-slate-600 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span>المشروع المتصل حالياً:</span>
+                  <span className="font-mono font-bold text-emerald-800" dir="ltr">{sqlExportUrl}</span>
+                </div>
+              )}
+
+              {exportedSql && (
+                <pre
+                  dir="ltr"
+                  className="p-4 rounded-xl bg-slate-950 text-emerald-300 text-xs font-mono overflow-x-auto max-h-96 border border-slate-800 leading-relaxed select-all"
+                >
+                  {exportedSql}
+                </pre>
+              )}
+            </div>
           </div>
         )}
 

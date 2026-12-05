@@ -12,7 +12,12 @@ import {
   Quote,
 } from 'lucide-react';
 import type { Gender, TalentCardItem, Work } from '../types';
-import { HERO_SPLIT_IMAGE } from '../lib/constants';
+import {
+  ALL_WORK_CATEGORIES,
+  doesWorkMatchCategoryFilter,
+  HERO_SPLIT_IMAGE,
+  normalizeCategoryName,
+} from '../lib/constants';
 import { apiFetch } from '../lib/api';
 import { WorkCard } from '../components/WorkCard';
 import { TalentCard } from '../components/TalentCard';
@@ -51,6 +56,7 @@ export function HomePage() {
   const [works, setWorks] = useState<Work[]>([]);
   const [talents, setTalents] = useState<TalentCardItem[]>([]);
   const [stats, setStats] = useState<PublicStats | null>(null);
+  const [selectedHomeCategory, setSelectedHomeCategory] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   const [requestTarget, setRequestTarget] = useState<{
@@ -94,9 +100,29 @@ export function HomePage() {
     };
   }, []);
 
-  const publishTarget = user?.role === 'student' ? '/add-work' : '/register-student';
-  const featuredWorks = works.slice(0, 3);
-  const remainingWorks = works.slice(3);
+  const homeCategories = Array.from(
+    new Set([
+      ...ALL_WORK_CATEGORIES,
+      ...works.map((w) => normalizeCategoryName(w.category)).filter(Boolean),
+    ])
+  );
+  const filteredWorks = selectedHomeCategory
+    ? works.filter((w) => doesWorkMatchCategoryFilter(w, selectedHomeCategory))
+    : works;
+
+  const buildPublishTarget = (cat?: string) => {
+    const cleanCat = normalizeCategoryName(cat || '');
+    if (user?.role === 'student') {
+      return cleanCat ? `/add-work?category=${encodeURIComponent(cleanCat)}` : '/add-work';
+    }
+    const params = new URLSearchParams({ redirect: '/add-work' });
+    if (cleanCat) params.set('category', cleanCat);
+    return `/register-student?${params.toString()}`;
+  };
+
+  const publishTarget = buildPublishTarget(selectedHomeCategory);
+  const featuredWorks = filteredWorks.slice(0, 3);
+  const remainingWorks = filteredWorks.slice(3);
 
   const handleOpenService = (selected: Work) =>
     setRequestTarget({
@@ -187,8 +213,52 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 4. Real Published Works Showcase: Top 3 Featured Works with light gold border + Remaining Works below */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-12 space-y-10">
+      {/* 4. Real Published Works Showcase: All-Categories Strip + Top 3 Featured Works + Remaining Works */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-12 space-y-8">
+        {/* All-Categories Quick Filter Strip */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs sm:text-sm font-extrabold text-[#0F172A]">
+              تصفح حسب القسم أو التخصص:
+            </span>
+            <Link
+              to={publishTarget}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{user?.role === 'student' ? 'انشر عملك الآن' : 'سجّل وانشر عملك'}</span>
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-2">
+            <button
+              type="button"
+              onClick={() => setSelectedHomeCategory('')}
+              className={`px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                selectedHomeCategory === ''
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              كل الفئات ({works.length})
+            </button>
+            {homeCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedHomeCategory(cat)}
+                className={`px-3.5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedHomeCategory === cat
+                    ? 'bg-[#7C3AED] text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {loading ? (
           <div className="space-y-4">
             <div className="h-7 w-44 bg-slate-200 rounded animate-pulse" />
@@ -198,19 +268,64 @@ export function HomePage() {
               ))}
             </div>
           </div>
-        ) : works.length === 0 ? (
+        ) : filteredWorks.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-10 text-center space-y-4">
             <Sparkles className="w-8 h-8 mx-auto text-[#7C3AED]" />
             <p className="text-base sm:text-lg text-[#0F172A] font-extrabold">
-              كن أول من ينشر عمله
+              {selectedHomeCategory
+                ? `كن أول من ينشر عمله في فئة «${selectedHomeCategory}»`
+                : 'كن أول من ينشر عمله'}
             </p>
-            <Link
-              to={publishTarget}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-xs sm:text-sm font-extrabold shadow-sm hover:brightness-110 transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{user?.role === 'student' ? 'أضف عملك الآن' : 'سجل كطالب وانشر عملك'}</span>
-            </Link>
+            <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
+              المجال مفتوح لكل طالب وطالبة في معهد GTI للتسجيل ونشر خدماته وأعماله في هذا القسم مجاناً.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Link
+                to={publishTarget}
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-xs sm:text-sm font-extrabold shadow-sm hover:brightness-110 transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{user?.role === 'student' ? 'أضف عملك الآن' : 'سجل كطالب وانشر عملك'}</span>
+              </Link>
+              {selectedHomeCategory && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedHomeCategory('')}
+                  className="px-5 py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-bold text-[#0F172A] cursor-pointer"
+                >
+                  عرض كل الفئات
+                </button>
+              )}
+            </div>
+          </div>
+        ) : selectedHomeCategory ? (
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-200/80 pb-3">
+              <div>
+                <div className="text-xs font-extrabold text-[#7C3AED]">تصفية حسب الفئة</div>
+                <h2 className="text-xl sm:text-3xl font-extrabold text-[#0F172A] mt-0.5">
+                  أعمال فئة: {selectedHomeCategory}
+                </h2>
+              </div>
+              <Link
+                to={`/services?category=${encodeURIComponent(selectedHomeCategory)}`}
+                className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#2563EB] hover:text-[#7C3AED] transition-colors whitespace-nowrap"
+              >
+                <span>عرض في سوق الخدمات</span>
+                <ArrowLeft className="w-4 h-4" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredWorks.map((work) => (
+                <WorkCard
+                  key={work.id}
+                  work={work}
+                  onServiceRequest={handleOpenService}
+                  onHireRequest={handleOpenHire}
+                />
+              ))}
+            </div>
           </div>
         ) : (
           <>

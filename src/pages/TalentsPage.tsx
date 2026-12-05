@@ -1,13 +1,16 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Search, Users, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Search, Users, ShieldCheck, UserPlus } from 'lucide-react';
 import type { TalentCardItem, TalentSpecialty } from '../types';
-import { TALENT_SPECIALTIES } from '../lib/constants';
+import { CATEGORIES, TALENT_SPECIALTIES } from '../lib/constants';
 import { apiFetch, ApiError } from '../lib/api';
 import { TalentCard } from '../components/TalentCard';
 import { FemaleHireModal } from '../components/FemaleHireModal';
 import { MaleHireModal } from '../components/MaleHireModal';
+import { useAuth } from '../context/AuthContext';
 
 export function TalentsPage() {
+  const { user } = useAuth();
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [talents, setTalents] = useState<TalentCardItem[]>([]);
@@ -62,47 +65,74 @@ export function TalentsPage() {
             </div>
           </div>
 
-          <div className="relative max-w-2xl">
-            <Search className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث بالاسم أو المهارة: فوتوشوب، React، محاسبة، مونتاج..."
-              className="w-full pr-11 pl-4 py-3 rounded-full border border-slate-300 bg-white text-sm text-[#0F172A] focus:outline-none focus:border-[#7C3AED]"
-            />
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center max-w-4xl">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث بالاسم أو المهارة: فوتوشوب، React، محاسبة، مونتاج..."
+                className="w-full pr-11 pl-4 py-3 rounded-full border border-slate-300 bg-white text-sm text-[#0F172A] focus:outline-none focus:border-[#7C3AED]"
+              />
+            </div>
+            <select
+              aria-label="تصفية حسب القسم بالمعهد"
+              value={CATEGORIES.includes(selectedSpecialty as (typeof CATEGORIES)[number]) ? selectedSpecialty : ''}
+              onChange={(e) => setSelectedSpecialty(e.target.value)}
+              className="px-4 py-3 rounded-full border border-slate-300 bg-white text-xs sm:text-sm font-bold text-[#0F172A] focus:outline-none focus:border-[#7C3AED]"
+            >
+              <option value="">كل أقسام المعهد</option>
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* 5 Specialty Filters */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSelectedSpecialty('')}
-            className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-              selectedSpecialty === ''
-                ? 'bg-[#0F172A] text-white shadow-xs'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            الكل
-          </button>
-          {TALENT_SPECIALTIES.map((sp: TalentSpecialty) => (
+        {/* Specialty Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              key={sp}
               type="button"
-              onClick={() => setSelectedSpecialty(sp)}
+              onClick={() => setSelectedSpecialty('')}
               className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                selectedSpecialty === sp
-                  ? 'bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white shadow-xs'
+                selectedSpecialty === ''
+                  ? 'bg-[#0F172A] text-white shadow-xs'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              {sp}
+              الكل
             </button>
-          ))}
+            {TALENT_SPECIALTIES.map((sp: TalentSpecialty) => (
+              <button
+                key={sp}
+                type="button"
+                onClick={() => setSelectedSpecialty(sp)}
+                className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                  selectedSpecialty === sp
+                    ? 'bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {sp}
+              </button>
+            ))}
+          </div>
+
+          {user?.role !== 'student' && (
+            <Link
+              to="/register-student"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-xs font-extrabold shadow-xs whitespace-nowrap"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>سجّل كموهبة جديدة</span>
+            </Link>
+          )}
         </div>
 
         {error && (
@@ -118,10 +148,39 @@ export function TalentsPage() {
             ))}
           </div>
         ) : talents.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 py-16 px-6 text-center space-y-3">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 py-16 px-6 text-center space-y-4">
             <Users className="w-8 h-8 mx-auto text-[#7C3AED]" />
             <h2 className="text-lg font-extrabold text-[#0F172A]">لا توجد مواهب مطابقة حالياً</h2>
-            <p className="text-sm text-slate-600">جرب اختيار تخصص آخر أو تغيير عبارة البحث.</p>
+            <p className="text-sm text-slate-600">
+              جرب اختيار تخصص أو قسم آخر، أو سجّل حسابك لتكون ضمن دليل مواهب GTI.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Link
+                to={
+                  user?.role === 'student'
+                    ? '/add-work'
+                    : selectedSpecialty
+                    ? `/register-student?category=${encodeURIComponent(selectedSpecialty)}`
+                    : '/register-student'
+                }
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-l from-[#2563EB] to-[#7C3AED] text-white text-xs sm:text-sm font-extrabold shadow-xs"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>{user?.role === 'student' ? 'أضف عملك الآن' : 'سجّل موهبتك الآن'}</span>
+              </Link>
+              {(selectedSpecialty || searchQuery) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedSpecialty('');
+                  }}
+                  className="px-5 py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-sm font-bold text-[#0F172A] cursor-pointer"
+                >
+                  عرض جميع المواهب
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
