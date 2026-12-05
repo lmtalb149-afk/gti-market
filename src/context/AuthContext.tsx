@@ -182,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [checkHealth, refreshUser]);
 
-  // Real-time SSE notification stream + 30s fallback sync
+  // Real-time SSE notification stream (Node server) + graceful polling on serverless (Vercel)
   const authUserId = user?.id ?? '';
   useEffect(() => {
     if (!authUserId) {
@@ -195,9 +195,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let controller: AbortController | null = null;
+    let pollMode = false;
+    let lastSnapshot = '';
+
+    const syncNotificationsSnapshot = async () => {
+      try {
+        const data = await apiFetch<NotificationCounts>('/api/my-notifications');
+        const normalized = normalizeNotificationsPayload(data);
+        setNotifications(normalized);
+        const signature = `${normalized.unreadCount}:${normalized.pendingFemaleRequestsCount}:${normalized.approvedFemaleRequestsCount}:${normalized.pendingMaleHireRequestsCount}:${normalized.items[0]?.id ?? ''}`;
+        if (lastSnapshot && signature !== lastSnapshot) {
+          setNotificationsVersion((v) => v + 1);
+        }
+        lastSnapshot = signature;
+      } catch {
+        // Keep current notifications on transient network errors
+      }
+    };
 
     const connectStream = async () => {
-      if (cancelled) return;
+      if (cancelled || pollMode) return;
       controller = new AbortController();
       const headers = new Headers();
       const token = getMemoryToken();
@@ -233,7 +250,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               .find((line) => line.startsWith('data:'));
             if (!dataLine) continue;
             try {
-              const evt = JSON.parse(dataLine.slice(5).trim()) as { type?: string };
+              const evt = JSON.parse(dataLine.slice(5).trim()) as {
+                type?: string;
+                mode?: string;
+              };
+              if (evt.mode === 'poll') {
+                pollMode = true;
+                break;
+              }
               if (evt.type && evt.type !== 'connected') {
                 await refreshNotifications();
                 setNotificationsVersion((v) => v + 1);
@@ -242,20 +266,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               // Ignore malformed heartbeat/data chunk
             }
           }
+          if (pollMode) break;
         }
       } catch {
-        // Reconnect below if still mounted and authenticated
+        // Fall back to polling / reconnect below
       }
 
-      if (!cancelled) {
-        reconnectTimer = setTimeout(connectStream, 3000);
+      if (!cancelled && !pollMode) {
+        reconnectTimer = setTimeout(connectStream, 5000);
       }
     };
 
     connectStream();
     const fallbackTimer = setInterval(() => {
-      refreshNotifications();
-    }, 30000);
+      syncNotificationsSnapshot();
+    }, 15000);
 
     return () => {
       cancelled = true;

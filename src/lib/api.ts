@@ -43,8 +43,12 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    const fallbackMessage =
+      response.status === 413
+        ? 'حجم الملف كبير جداً على الخادم السحابي (الحد الأقصى 4.5 ميجابايت). يرجى تصغير الملف والمحاولة مجدداً.'
+        : 'حدث خطأ في الاتصال بالخادم.';
     throw new ApiError(
-      data?.error || 'حدث خطأ في الاتصال بالخادم.',
+      data?.error || fallbackMessage,
       response.status,
       Boolean(data?.setupRequired),
       data?.sql

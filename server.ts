@@ -8,19 +8,46 @@ import multer from 'multer';
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
 
-dotenv.config();
+try {
+  dotenv.config({ quiet: true });
+} catch {
+  // Ignore dotenv errors in serverless runtimes
+}
+
+function cleanEnvString(raw?: string): string {
+  return (raw || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
+function normalizeSupabaseEndpoint(raw?: string): string {
+  let cleaned = cleanEnvString(raw).replace(/\/+$/, '');
+  if (!cleaned) return '';
+  if (!/^https?:\/\//i.test(cleaned) && /^[a-z0-9.-]+\.[a-z]{2,}/i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
 
 const PORT = Number(process.env.PORT) || 3000;
-const SUPABASE_URL = (
+const SUPABASE_URL = normalizeSupabaseEndpoint(
   process.env.SUPABASE_URL ||
-  process.env.VITE_SUPABASE_URL ||
-  ''
-).trim();
-const SUPABASE_KEY = (
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_PUBLISHABLE_URL ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_URL
+);
+const SUPABASE_KEY = cleanEnvString(
   process.env.SUPABASE_ANON_KEY ||
-  process.env.VITE_SUPABASE_ANON_KEY ||
-  ''
-).trim();
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+);
 const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
 const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY);
 const COOKIE_NAME = 'gti_session';
@@ -374,11 +401,13 @@ function verifyMutationOrigin(req: Request): boolean {
     return true;
   }
   const origin = req.headers.origin;
-  const host = req.headers['x-forwarded-host'] || req.headers.host;
-  if (origin && host) {
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim();
+  if (origin && rawHost) {
     try {
       const originHost = new URL(origin).host;
-      return originHost === host;
+      return originHost === rawHost;
     } catch {
       return false;
     }
@@ -4857,12 +4886,19 @@ export async function createApp() {
     };
   }
 
-  // Real-time SSE notification stream for logged-in users (students, teachers, owner)
+  // Real-time SSE notification stream for logged-in users (switches cleanly to poll mode on Vercel serverless)
   app.get('/api/notifications/stream', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
+
+    if (process.env.VERCEL) {
+      res.write(`data: ${JSON.stringify({ type: 'connected', mode: 'poll', ts: Date.now() })}\n\n`);
+      res.end();
+      return;
+    }
+
+    res.setHeader('Connection', 'keep-alive');
     if (typeof res.flushHeaders === 'function') {
       res.flushHeaders();
     }
@@ -4873,7 +4909,7 @@ export async function createApp() {
       res,
     };
     notificationSubscribers.add(subscriber);
-    res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+    res.write(`data: ${JSON.stringify({ type: 'connected', mode: 'sse', ts: Date.now() })}\n\n`);
 
     const heartbeat = setInterval(() => {
       try {
@@ -6154,9 +6190,10 @@ export async function createApp() {
 async function startServer() {
   const app = await createApp();
 
-  // Vite integration in dev vs static dist in production
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
+  // Vite integration in dev vs static dist in production (avoid static vite import so Vercel serverless never traces vite/native addons)
+  if (!process.env.VERCEL && process.env.NODE_ENV !== 'production') {
+    const vitePkg = 'vite';
+    const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
