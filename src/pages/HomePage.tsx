@@ -158,7 +158,7 @@ export function HomePage() {
 
           <div className="relative z-10 w-full flex flex-col items-center justify-center text-center px-4 py-8 sm:py-10">
             <div className="max-w-3xl mx-auto space-y-2.5 sm:space-y-3.5">
-              {/* Prominent Official Institute Crest */}
+              {/* Official White Institute Logo Crest */}
               <div className="flex justify-center">
                 <div className="inline-flex items-center justify-center bg-white/95 backdrop-blur-sm rounded-2xl sm:rounded-3xl px-3.5 py-1.5 sm:px-5 sm:py-2 shadow-[0_14px_38px_rgba(15,23,42,0.45)] ring-2 ring-sky-300/65 border border-white">
                   <div className="w-36 h-[88px] sm:w-48 sm:h-[116px] overflow-hidden rounded-xl flex items-center justify-center">
