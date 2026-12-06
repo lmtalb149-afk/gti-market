@@ -16,6 +16,7 @@ import {
   ALL_WORK_CATEGORIES,
   doesWorkMatchCategoryFilter,
   HERO_SPLIT_IMAGE,
+  INSTITUTE_LOGO_IMAGE,
   normalizeCategoryName,
 } from '../lib/constants';
 import { apiFetch } from '../lib/api';
@@ -147,16 +148,29 @@ export function HomePage() {
     <div className="bg-white">
       {/* 1. Full-Width Hero Cover Image FIRST after Header */}
       <section className="w-full relative overflow-hidden bg-slate-900">
-        <div className="relative w-full h-[290px] sm:h-[400px] lg:h-[470px]">
+        <div className="relative w-full min-h-[370px] sm:min-h-[450px] lg:min-h-[500px] flex items-center justify-center">
           <img
             src={HERO_SPLIT_IMAGE}
             alt="مواهب معهد GTI: طلاب وطالبات يبدعون في مساحة عمل منفصلة"
-            className="w-full h-full object-cover object-[center_30%] block select-none"
+            className="absolute inset-0 w-full h-full object-cover object-[center_30%] block select-none"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/55 to-slate-950/35" />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-slate-950/40" />
 
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-            <div className="max-w-3xl mx-auto space-y-2.5 sm:space-y-3">
+          <div className="relative z-10 w-full flex flex-col items-center justify-center text-center px-4 py-8 sm:py-10">
+            <div className="max-w-3xl mx-auto space-y-2.5 sm:space-y-3.5">
+              {/* Prominent Official Institute Crest */}
+              <div className="flex justify-center">
+                <div className="inline-flex items-center justify-center bg-white/95 backdrop-blur-sm rounded-2xl sm:rounded-3xl px-3.5 py-1.5 sm:px-5 sm:py-2 shadow-[0_14px_38px_rgba(15,23,42,0.45)] ring-2 ring-sky-300/65 border border-white">
+                  <div className="w-36 h-[88px] sm:w-48 sm:h-[116px] overflow-hidden rounded-xl flex items-center justify-center">
+                    <img
+                      src={INSTITUTE_LOGO_IMAGE}
+                      alt="شعار المعهد العام للاتصالات - General Telecommunication Institute G.T.I"
+                      className="w-full h-full object-cover object-center select-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-sky-300">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>GTI-Market · نظام إشراف آمن 100%</span>

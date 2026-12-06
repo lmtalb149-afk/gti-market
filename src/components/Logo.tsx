@@ -1,12 +1,13 @@
 import React from 'react';
+import { INSTITUTE_LOGO_IMAGE } from '../lib/constants';
 
 export function Logo({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
-  const boxClass =
+  const emblemSizeClass =
     size === 'lg'
-      ? 'w-10 h-10 sm:w-12 sm:h-12 rounded-xl text-xs sm:text-sm'
+      ? 'w-[62px] h-10 sm:w-[78px] sm:h-12 rounded-xl'
       : size === 'sm'
-      ? 'w-9 h-9 rounded-lg text-xs'
-      : 'w-10 h-10 rounded-xl text-xs';
+      ? 'w-12 h-8 rounded-lg'
+      : 'w-14 h-9 rounded-xl';
 
   const textClass =
     size === 'lg'
@@ -16,17 +17,25 @@ export function Logo({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
       : 'text-lg sm:text-xl';
 
   return (
-    <span className="inline-flex items-center gap-2 sm:gap-3 whitespace-nowrap shrink-0">
+    <span className="inline-flex items-center gap-2 sm:gap-2.5 whitespace-nowrap shrink-0">
       <span
-        className={`${boxClass} inline-flex items-center justify-center font-black tracking-wider text-white bg-gradient-to-br from-[#2563EB] via-[#4F46E5] to-[#7C3AED] shadow-md shadow-[#2563EB]/25 ring-2 ring-[#2563EB]/15 select-none`}
-        aria-hidden="true"
+        className={`${emblemSizeClass} bg-white border border-sky-200/90 shadow-sm ring-2 ring-[#2563EB]/10 overflow-hidden inline-flex items-center justify-center shrink-0`}
       >
-        GTI
+        <img
+          src={INSTITUTE_LOGO_IMAGE}
+          alt="شعار المعهد العام للاتصالات G.T.I"
+          className="w-full h-full object-cover object-center select-none"
+        />
       </span>
-      <span
-        className={`font-black tracking-tight ${textClass} whitespace-nowrap bg-gradient-to-l from-[#2563EB] to-[#7C3AED] bg-clip-text text-transparent`}
-      >
-        GTI-Market
+      <span className="flex flex-col leading-none">
+        <span
+          className={`font-black tracking-tight ${textClass} whitespace-nowrap bg-gradient-to-l from-[#2563EB] to-[#7C3AED] bg-clip-text text-transparent`}
+        >
+          GTI-Market
+        </span>
+        <span className="hidden sm:block text-[10px] font-bold text-slate-500 mt-0.5 whitespace-nowrap">
+          المعهد العام للاتصالات
+        </span>
       </span>
     </span>
   );

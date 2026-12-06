@@ -202,6 +202,7 @@ export const WORK_SORT_OPTIONS = [
   { value: 'top_rated', label: 'الأعلى تقييماً' },
 ] as const;
 
+export const INSTITUTE_LOGO_IMAGE = '/assets/aistudio/IMG_________________aa349978.jpg';
 export const HERO_SPLIT_IMAGE = '/src/assets/images/hero_gti_split_talents_1796178021646.jpg';
 export const SERVICE_POST_DESIGN_IMAGE = '/src/assets/images/service_social_post_design_1796178022058.jpg';
 export const SERVICE_VIDEO_MONTAGE_IMAGE = '/src/assets/images/service_video_montage_1796178022418.jpg';
